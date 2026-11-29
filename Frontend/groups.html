@@ -442,6 +442,101 @@
       </form>
     </dialog>
 
+    <dialog
+      class="modal modal-wide"
+      data-expense-detail-dialog
+      aria-labelledby="expense-detail-title"
+    >
+      <div class="modal-form">
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">جزئیات هزینه</p>
+            <h2 id="expense-detail-title" data-expense-detail-title>هزینه</h2>
+          </div>
+          <button
+            type="button"
+            class="icon-button"
+            data-close-expense-detail
+            aria-label="بستن جزئیات هزینه"
+          >
+            ×
+          </button>
+        </header>
+
+        <div
+          class="expenses-state"
+          data-expense-detail-loading
+          role="status"
+          aria-live="polite"
+        >
+          <p class="loading">در حال بارگذاری جزئیات هزینه…</p>
+        </div>
+
+        <div class="expenses-state" data-expense-detail-error role="alert" hidden>
+          <h3 class="expense-detail-error-title" data-expense-detail-error-title>
+            جزئیات هزینه بارگذاری نشد
+          </h3>
+          <p class="muted" data-expense-detail-error-message></p>
+          <div class="button-row">
+            <button
+              type="button"
+              class="button button-secondary button-small"
+              data-expense-detail-retry
+            >
+              تلاش دوباره
+            </button>
+          </div>
+        </div>
+
+        <div class="expense-detail" data-expense-detail-content hidden>
+          <div class="expense-detail-total">
+            <span class="expense-detail-total-label">مبلغ کل</span>
+            <strong
+              class="expense-detail-total-value"
+              data-expense-detail-amount
+            ></strong>
+          </div>
+
+          <dl class="detail-grid">
+            <div class="detail-field">
+              <dt>پرداخت‌کننده</dt>
+              <dd data-expense-detail-payer></dd>
+            </div>
+            <div class="detail-field">
+              <dt>تاریخ</dt>
+              <dd data-expense-detail-date></dd>
+            </div>
+            <div class="detail-field" data-expense-detail-description-field hidden>
+              <dt>توضیح</dt>
+              <dd data-expense-detail-description></dd>
+            </div>
+          </dl>
+
+          <section
+            class="expense-detail-splits"
+            aria-labelledby="expense-detail-splits-title"
+          >
+            <div class="section-heading">
+              <h3 id="expense-detail-splits-title">تقسیم هزینه</h3>
+              <span class="section-meta muted" data-expense-detail-splits-count></span>
+            </div>
+            <p class="muted" data-expense-detail-splits-note hidden></p>
+            <ul
+              class="split-list"
+              data-expense-detail-splits
+              aria-label="سهم هر عضو"
+            ></ul>
+          </section>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="button button-secondary" data-close-expense-detail>
+            بازگشت به گروه
+          </button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="app-toast" data-toast role="status" aria-live="polite" hidden></div>
 
     <div id="update-toast" class="update-toast" role="status" aria-live="polite" hidden>

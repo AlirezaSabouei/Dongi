@@ -301,6 +301,30 @@ export function listGroupExpenses(id, options = {}) {
 }
 
 /**
+ * Read one expense, including the split detail the group list omits.
+ *
+ * `GET /groups/{id}/expenses/{expenseId}` is member-only; non-members get
+ * `403` and unknown groups or expenses get `404`. Besides the lean list fields,
+ * the payload carries `description` and one row per included member in
+ * `splits` (each `{ userId, amount }`, integer Rials). The server applies the
+ * same equal-split remainder rule the client previews with, so the shares add
+ * back up to `amount`.
+ *
+ * @param {string} id Group id.
+ * @param {string} expenseId
+ * @param {object} [options]
+ * @returns {Promise<{ id?: string, title?: string, description?: string | null, amount?: number, payerId?: string, createdAt?: string, splits?: Array<{ userId?: string, memberId?: string, amount?: number, share?: number }> }>}
+ */
+export function getGroupExpense(id, expenseId, options = {}) {
+  return authenticatedRequest(
+    `/groups/${encodeURIComponent(id)}/expenses/${encodeURIComponent(
+      expenseId,
+    )}`,
+    { ...options, method: 'GET' },
+  );
+}
+
+/**
  * Add an expense to a group.
  *
  * `amount` is an integer number of Rials. `payerId` and every entry in

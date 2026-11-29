@@ -4,12 +4,15 @@ Vanilla HTML/CSS/JS frontend for Dongi, built as an installable progressive web
 app. No framework, no build step: the files in this folder are served as-is.
 
 This is **Epic 1** from
-[issue #5](https://github.com/AlirezaSabouei/Dongi/issues/5) and **Epic 2** from
-[issue #8](https://github.com/AlirezaSabouei/Dongi/issues/8) on top of the
+[issue #5](https://github.com/AlirezaSabouei/Dongi/issues/5), **Epic 2** from
+[issue #8](https://github.com/AlirezaSabouei/Dongi/issues/8), and **Epic 3** from
+[issue #12](https://github.com/AlirezaSabouei/Dongi/issues/12) and
+[issue #13](https://github.com/AlirezaSabouei/Dongi/issues/13) on top of the
 Epic 0 shell from [issue #2](https://github.com/AlirezaSabouei/Dongi/issues/2).
 It provides the shared shell, a multi-page auth flow, the authenticated group
-list with create/join dialogs, group detail routes, and offline support. The
-ASP.NET Core API lives in [`Backend/`](../Backend/README.md).
+list with create/join dialogs, group detail routes, an add-expense form, an
+expense detail dialog, and offline support. The ASP.NET Core API lives in
+[`Backend/`](../Backend/README.md).
 
 ## Language and direction
 
@@ -34,15 +37,15 @@ The interface is Persian (fa) and right-to-left:
 | --- | --- |
 | `index.html` | Small start-page gate: sends visitors to login or groups using the stored token |
 | `login.html` | Phone + SMS code form; starts the login flow |
-| `groups.html` | Group list, create dialog, join dialog, `#/groups/{id}` detail (members, expenses, add-expense form, invite), and hash router |
+| `groups.html` | Group list, create dialog, join dialog, `#/groups/{id}` detail (members, expenses, add-expense form, invite), `#/groups/{id}/expenses/{expenseId}` detail dialog, and hash router |
 | `group.html` | Legacy `?id=` entry point; redirects to `groups.html#/groups/{id}` |
 | `404.html` | Standalone not-found page |
 | `css/styles.css` | Responsive light/dark theme, no framework |
 | `js/guard.js` | Blocking auth guard loaded in each page's `<head>` |
 | `js/shell.js` | Shared chrome: connection badge, skip link, logout, API label, service worker |
 | `js/login.js` | Login validation, API calls, resend cooldown, token storage |
-| `js/groups.js` | Hash routes, list loading/empty/error states, create/join flows, detail rendering (members, expenses, invite sharing), add-expense form and validation, 401 handling |
-| `js/expenses.js` | Reusable expense rows, amount/date formatting, expense totals, and the shared equal-split remainder rule |
+| `js/groups.js` | Hash routes, list loading/empty/error states, create/join flows, detail rendering (members, expenses, invite sharing), add-expense form and validation, expense detail dialog, 401 handling |
+| `js/expenses.js` | Reusable expense rows and links, amount/date formatting, expense totals, split normalization, and the shared equal-split remainder rule |
 | `js/group.js` | Legacy `group.html?id=` redirect |
 | `js/not-found.js` | Chrome for the 404 page |
 | `js/api.js` | `fetch` wrapper with configurable base URL, JSON handling, timeouts, bearer auth, `ApiError` |
@@ -102,6 +105,16 @@ still require a JWT, so this only relaxes the browser CORS check. Replace `*`
 with the real frontend origin(s) before deploying. The temporary API is plain
 HTTP, so serve the frontend over HTTP as well; an HTTPS-hosted frontend would be
 blocked as mixed content.
+
+The temporary deployment currently exposes only auth, groups, and health:
+`GET/POST /groups/{id}/expenses` and `GET /groups/{id}/expenses/{expenseId}` are
+not live there yet. Until they ship (backend issues
+[#7](https://github.com/AlirezaSabouei/Dongi/issues/7) and
+[#10](https://github.com/AlirezaSabouei/Dongi/issues/10)), the group page falls
+back to the empty expenses state and expense detail deep links show the 404
+view. The client implements the documented contracts, so the expense list,
+add-expense form, and detail dialog start working as soon as those endpoints are
+deployed.
 
 ### Accessing from another device on the LAN
 
@@ -210,6 +223,7 @@ redirects to `login.html`, preserving the current group/join route in `next`.
 | --- | --- |
 | `groups.html#/groups` | Group list, create dialog, join dialog |
 | `groups.html#/groups/{id}` | Group detail: members, expenses, invite sharing |
+| `groups.html#/groups/{id}/expenses/{expenseId}` | Expense detail dialog over the group page |
 | `groups.html#/join/{code}` | Group list with the join dialog pre-filled |
 
 - The list calls `GET /groups` and renders each group's name and member count.
@@ -245,6 +259,22 @@ redirects to `login.html`, preserving the current group/join route in `next`.
   closes, a toast appears, and `GET /groups/{id}/expenses` is re-read so the
   list and totals come from the server. A `400` or `403` is shown inline and the
   modal stays open for correction.
+- Clicking an expense row opens `groups.html#/groups/{id}/expenses/{expenseId}`
+  and fetches `GET /groups/{id}/expenses/{expenseId}`. The dialog shows the
+  title, description (the field is hidden when empty), total amount in Rials,
+  payer (resolved to the member's name/phone, or **شما** for the signed-in user),
+  date, and one row per included member with their share. The payer also gets a
+  **پرداخت‌کننده** badge in the split list. The shares use the `splits` rows from
+  the API; when the payload only has `memberIds`/`includedMemberIds` the client
+  reconstructs them with the same equal-split rule the form previews with. A
+  mismatch between the shares and the total is called out instead of hidden.
+  Closing the dialog (×, **بازگشت به گروه**, or Escape) returns to
+  `groups.html#/groups/{id}` without reloading the group or its expense list,
+  because the route stays on the same page. A `403` shows **شما عضو این گروه
+  نیستید**, a `404` shows **هزینه پیدا نشد**, and network/5xx failures show a
+  retry action. If the backend exposes the expense list but not the detail
+  endpoint yet, a listed expense falls back to its lean summary plus a note
+  instead of a false "not found".
 - **دعوت دوستان** (invite) fetches `GET /groups/{id}/invite` and shares the
   returned join URL through `navigator.share` when available. Browsers without
   the Web Share API copy the URL to the clipboard instead (with a
@@ -386,12 +416,36 @@ Add-expense checks (issue #12):
 29. **Expired token** — submit with an invalid/expired JWT; the page redirects to
     `login.html` with the group route preserved.
 
+Expense detail checks (issue #13):
+
+30. **Open from the list** — click a listed expense; the dialog opens, the URL
+    becomes `groups.html#/groups/{id}/expenses/{expenseId}`, and the title,
+    total, payer, date, and split rows are shown. With a `3000` expense split
+    across three members, the rows are three `۱۰۰۰ ریال` shares.
+31. **Payer** — the payer row is labeled with the member's name (or **شما** for
+    your own expense) and carries the **پرداخت‌کننده** badge; the payer field
+    above the splits shows the same person.
+32. **Description** — an expense without a description hides the description
+    field instead of showing an empty row.
+33. **Close** — close with ×, **بازگشت به گروه**, or Escape; the URL returns to
+    `groups.html#/groups/{id}`, the group page is still rendered, and the
+    expense list is intact (no reload spinner).
+34. **Deep link** — open
+    `groups.html#/groups/{id}/expenses/{expenseId}` directly while signed in as
+    a member; the group page renders underneath and the dialog opens by itself.
+35. **Non-member** — open an expense URL for a group you do not belong to;
+    **شما عضو این گروه نیستید** is shown in the dialog with a back action.
+36. **Unknown expense** — open an expense URL with a random id; **هزینه پیدا نشد**
+    is shown with no retry button and no uncaught errors.
+37. **Network failure** — make the API unreachable and open an expense; the
+    dialog shows the API error with **تلاش دوباره**.
+
 Page checks:
 
 - **Manifest** — DevTools → Application → Manifest detects the name, start URL,
   display mode, and both icon sizes without errors.
 - **Service worker** — DevTools → Application → Service Workers shows
-  `service-worker.js` activated; Cache Storage contains `dongi-shell-v9` with
+  `service-worker.js` activated; Cache Storage contains `dongi-shell-v10` with
   the HTML pages and modules.
 - **Offline** — after one visit, switch DevTools → Network → **Offline** and
   reload `groups.html#/groups`; the cached shell still renders (API data is not
