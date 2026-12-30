@@ -15,6 +15,16 @@ public interface IExpenseRepository
     Task<IReadOnlyList<Expense>> ListForGroupAsync(
         ObjectId groupId,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Finds one expense scoped to its group. Returns <c>null</c> when the id
+    /// does not exist or belongs to another group, so callers cannot probe
+    /// expenses across groups.
+    /// </summary>
+    Task<Expense?> GetForGroupAsync(
+        ObjectId groupId,
+        ObjectId expenseId,
+        CancellationToken cancellationToken);
 }
 
 internal sealed class MongoExpenseRepository(MongoDbContext context) : IExpenseRepository
@@ -31,5 +41,15 @@ internal sealed class MongoExpenseRepository(MongoDbContext context) : IExpenseR
             .SortByDescending(expense => expense.CreatedAt)
             .ThenByDescending(expense => expense.Id)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<Expense?> GetForGroupAsync(
+        ObjectId groupId,
+        ObjectId expenseId,
+        CancellationToken cancellationToken)
+    {
+        return await Collection
+            .Find(expense => expense.Id == expenseId && expense.GroupId == groupId)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 }
