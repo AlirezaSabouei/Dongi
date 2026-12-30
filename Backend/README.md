@@ -12,7 +12,10 @@ Implemented so far:
   creation, listing, and detail
 - `POST /groups/join` and `GET /groups/{id}/invite` — invite-code joining and
   shareable join links
-- MongoDB persistence for OTPs, per-phone rate-limit windows, users, and groups
+- `GET /groups/{id}/expenses` — member-only, lean expense list (newest first;
+  empty until the expense write path is added)
+- MongoDB persistence for OTPs, per-phone rate-limit windows, users, groups,
+  and expenses
 - TTL indexes so expired OTPs and stale counters are removed automatically;
   unique invite-code index so codes cannot be reused
 - Per-phone and per-IP rate limiting
@@ -83,6 +86,7 @@ without them the API fails fast with a clear configuration error.
 | GET    | `/groups/{id}`      | all         | Group detail, members only               |
 | POST   | `/groups/join`      | all         | Join a group by invite code              |
 | GET    | `/groups/{id}/invite` | all       | Invite code and shareable join URL       |
+| GET    | `/groups/{id}/expenses` | all     | Lean expense list, members only          |
 | GET    | `/swagger`          | Development | Swagger UI                               |
 | GET    | `/swagger/v1/swagger.json` | Development | OpenAPI document                  |
 
@@ -163,6 +167,7 @@ only by the invite endpoint.
 | `GET /groups/{id}` | `200` | `403` for non-members, `404` for unknown/malformed ids |
 | `POST /groups/join` `{ "inviteCode": "ABC12345" }` | `200` group | Idempotent: joining twice is a no-op; unknown code → `404` |
 | `GET /groups/{id}/invite` | `200` `{ inviteCode, joinUrl }` | Members only; `joinUrl` is `{Groups:FrontendBaseUrl}/#/join/{inviteCode}` |
+| `GET /groups/{id}/expenses` | `200` array | Members only; lean summaries, newest first; `403` for non-members, `404` for unknown/malformed ids |
 
 ```bash
 TOKEN="eyJhbGciOiJIUzI1NiIs..."   # from POST /auth/verify-code
@@ -181,6 +186,10 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:5080/groups/66f...
 curl -H "Authorization: Bearer $TOKEN" http://localhost:5080/groups/66f.../invite
 # {"inviteCode":"aB3dE9xQ","joinUrl":"http://localhost:5173/#/join/aB3dE9xQ"}
 
+# List the group's expenses (empty until expenses are created).
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5080/groups/66f.../expenses
+# []
+
 # Join with the code (safe to retry).
 curl -i -X POST http://localhost:5080/groups/join \
   -H "Authorization: Bearer $OTHER_TOKEN" \
@@ -191,6 +200,27 @@ curl -i -X POST http://localhost:5080/groups/join \
 If five generated codes in a row collide with existing groups, creation returns
 `409` instead of retrying forever. The retry count is configurable through
 `Groups:MaxInviteCodeAttempts`.
+
+### Group expenses
+
+`GET /groups/{id}/expenses` returns the group's expenses sorted by `createdAt`
+descending (ties by id). Each item is deliberately lean:
+
+```json
+{
+  "id": "66f...",
+  "title": "Dinner",
+  "amount": 3000,
+  "payerId": "66e...",
+  "createdAt": "2026-11-28T10:00:00Z",
+  "memberCount": 3
+}
+```
+
+Amounts are integer Rials. Split internals (`includedMemberIds`, `splits`) and
+the optional `description` stay out of the list; the expense detail endpoint
+exposes them. A fresh group returns `200 []`, so the group page can render its
+empty state before any expense exists.
 
 ## Authentication rules
 
@@ -270,6 +300,8 @@ a controllable clock and a capturing SMS sender to cover:
 - TTL/unique indexes
 - group creation, member-only reads (`403`), invite links, and joining
 - idempotent joins, invalid codes (`404`), and invite-code collision retries
+- expense lists: empty results, newest-first ordering, lean response shape, and
+  member-only/unknown-group access rules
 
 Run them with:
 

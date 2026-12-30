@@ -19,6 +19,7 @@ namespace Dongi.Api.Controllers;
 [Authorize]
 public sealed class GroupsController(
     IGroupService groupService,
+    IExpenseService expenseService,
     IOptions<GroupSettings> settings) : ControllerBase
 {
     private readonly GroupSettings _settings = settings.Value;
@@ -129,6 +130,46 @@ public sealed class GroupsController(
     }
 
     /// <summary>
+    /// Lists the group's expenses, newest first. Only members may read them. The
+    /// list is deliberately lean: split internals are exposed by the expense
+    /// detail endpoint, not here.
+    /// </summary>
+    [HttpGet("{id}/expenses")]
+    [ProducesResponseType<IReadOnlyList<ExpenseSummaryResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<ExpenseSummaryResponse>>> ListExpenses(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        if (!ObjectId.TryParse(id, out var groupId))
+        {
+            return NotFound(GroupNotFoundMessage);
+        }
+
+        var group = await groupService.GetAsync(groupId, cancellationToken);
+
+        if (group is null)
+        {
+            return NotFound(GroupNotFoundMessage);
+        }
+
+        if (!IsMember(group, userId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, NotAMemberMessage);
+        }
+
+        var expenses = await expenseService.ListForGroupAsync(groupId, cancellationToken);
+        return Ok(expenses.Select(ToSummaryResponse).ToArray());
+    }
+
+    /// <summary>
     /// Joins the group that owns the invite code. Joining again is a successful
     /// no-op, so a retried request is safe.
     /// </summary>
@@ -211,4 +252,12 @@ public sealed class GroupsController(
         group.OwnerId.ToString(),
         group.MemberIds.Select(memberId => memberId.ToString()).ToArray(),
         group.CreatedAt);
+
+    private static ExpenseSummaryResponse ToSummaryResponse(Expense expense) => new(
+        expense.Id.ToString(),
+        expense.Title,
+        expense.Amount,
+        expense.PayerId.ToString(),
+        expense.CreatedAt,
+        expense.IncludedMemberIds.Count);
 }
