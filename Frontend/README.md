@@ -8,12 +8,14 @@ This is **Epic 1** from
 [issue #8](https://github.com/AlirezaSabouei/Dongi/issues/8), **Epic 3** from
 [issue #12](https://github.com/AlirezaSabouei/Dongi/issues/12) and
 [issue #13](https://github.com/AlirezaSabouei/Dongi/issues/13), and **Epic 4**
-from [issue #14](https://github.com/AlirezaSabouei/Dongi/issues/14) on top of
-the Epic 0 shell from
+from [issue #14](https://github.com/AlirezaSabouei/Dongi/issues/14), and the
+PWA polish from [issue #15](https://github.com/AlirezaSabouei/Dongi/issues/15)
+on top of the Epic 0 shell from
 [issue #2](https://github.com/AlirezaSabouei/Dongi/issues/2). It provides the
 shared shell, a multi-page auth flow, the authenticated group list with
 create/join dialogs, group detail routes, an add-expense form, an expense detail
-dialog, shared API error handling with a global toast, and offline support. The ASP.NET Core API lives in
+dialog, shared API error handling with a global toast, offline status and
+install-prompt support. The ASP.NET Core API lives in
 [`Backend/`](../Backend/README.md).
 
 ## Language and direction
@@ -54,9 +56,10 @@ The interface is Persian (fa) and right-to-left:
 | `js/toast.js` | Shared global toast used for API errors and page notices |
 | `js/auth.js` | JWT storage in `localStorage` and phone/code normalization |
 | `js/config.js` | Runtime API base URL and timeout |
-| `js/pwa.js` | Service-worker registration and "new version" toast |
+| `js/pwa.js` | Service-worker registration, install prompt (`beforeinstallprompt`), and "new version" toast |
+| `js/offline.js` | Shared offline banner and connection-pill state |
 | `manifest.webmanifest` | Installability metadata, icons, shortcuts |
-| `service-worker.js` | Page precache, offline navigation fallback |
+| `service-worker.js` | Page precache, offline navigation fallback; API responses are never cached |
 | `icons/` | 192/512 PNG, maskable, Apple touch, favicon, SVG source |
 
 ## Run it
@@ -315,16 +318,23 @@ you configure a custom 404 document.
 
 ## PWA behaviour
 
-- The manifest is linked from every page and includes 192px and 512px icons,
-  including maskable variants, plus app shortcuts to `groups.html` and
+- The manifest is linked from every page and includes `name`, `short_name`,
+  `theme_color`, `background_color`, `display: standalone`, 192px and 512px
+  icons (including maskable variants), and app shortcuts to `groups.html` and
   `login.html`.
-- `service-worker.js` precaches all pages and shell assets on install.
-  Navigations are network-first with a cache fallback (including any
-  `groups.html#/groups/...` or `groups.html#/join/...` hash), so the app opens
-  offline after the first visit; cached shell assets are refreshed in the
-  background.
-- Cross-origin API requests (health, auth, and groups) are never cached, so they
-  always hit the network.
+- `service-worker.js` precaches all pages and shell assets on install (including
+  `js/offline.js`). Navigations are network-first with a cache fallback
+  (including any `groups.html#/groups/...` or `groups.html#/join/...` hash), so
+  the app opens offline after the first visit; cached shell assets are
+  refreshed in the background.
+- API requests are never cached, in the service worker or the `fetch` wrapper,
+  so they always hit the network. While offline, API calls fail fast with a
+  clear Persian error toast instead of waiting for the request timeout.
+- `js/offline.js` shows a persistent offline banner whenever
+  `navigator.onLine` is false and keeps the header connection pill in sync.
+- `beforeinstallprompt` is captured in `js/pwa.js`; when the browser offers
+  installation, the header **نصب برنامه** button appears and calls the deferred
+  prompt. It stays hidden on unsupported browsers and after installation.
 - When a new service worker is waiting, a toast offers a reload instead of
   swapping the app underneath an open tab.
 
@@ -459,12 +469,29 @@ Cross-cutting checks (issue #14):
     toast shows the generic Persian "try later" message and the page does not
     crash. A `403`/`404` shows the corresponding access/not-found message.
 
+PWA checks (issue #15):
+
+41. **Offline banner** — load the app, switch DevTools → Network → **Offline**
+    (or dispatch the `offline` event), and confirm the offline banner is shown
+    and the header pill changes to **آفلاین**. Go back online and confirm both
+    reset.
+42. **Offline API failure** — while offline, try **گروه جدید** and submit; the
+    shared toast shows the offline error immediately (no timeout hang).
+43. **Install prompt** — dispatch a `beforeinstallprompt` event (or use a
+    supported browser); the header **نصب برنامه** button appears, and clicking
+    it calls the deferred prompt.
+44. **Manifest** — validate `manifest.webmanifest` has the required fields and
+    icons; DevTools → Application → Manifest reports no errors.
+45. **Offline shell** — after one visit, reload
+    `groups.html#/groups` or another visited hash route while offline; the
+    cached shell still renders and the banner stays visible.
+
 Page checks:
 
 - **Manifest** — DevTools → Application → Manifest detects the name, start URL,
   display mode, and both icon sizes without errors.
 - **Service worker** — DevTools → Application → Service Workers shows
-  `service-worker.js` activated; Cache Storage contains `dongi-shell-v11` with
+  `service-worker.js` activated; Cache Storage contains `dongi-shell-v12` with
   the HTML pages and modules.
 - **Offline** — after one visit, switch DevTools → Network → **Offline** and
   reload `groups.html#/groups`; the cached shell still renders (API data is not
@@ -499,6 +526,7 @@ Page checks:
     │   ├── auth.js
     │   ├── toast.js
     │   ├── config.js
+    │   ├── offline.js
     │   └── pwa.js
     ├── icons/
     │   ├── icon.svg

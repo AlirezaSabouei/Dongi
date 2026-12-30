@@ -62,8 +62,8 @@ API is configured at <http://192.168.1.8:8082> (Swagger:
   statuses to Persian messages, clears the token and redirects on `401`,
   coalesces duplicate in-flight requests, and surfaces failures with a shared
   global toast. Submit buttons stay disabled while requests are in flight.
-- Persian RTL UI, light/dark themes, installable PWA shell, and an offline
-  fallback for visited pages.
+- Persian RTL UI, light/dark themes, installable PWA shell with a custom
+  install button, an offline banner, and an offline fallback for visited pages.
 
 ## Routes
 
@@ -87,9 +87,15 @@ acceptance checklist.
 - The manifest is linked from every page and includes 192px and 512px icons,
   including maskable variants, plus app shortcuts.
 - `service-worker.js` precaches all pages and shell assets on install.
-  Navigations are network-first with a cache fallback; cached shell assets are
-  refreshed in the background.
-- API requests are never cached.
+  Navigations are network-first with a cache fallback (including previously
+  visited hash routes); cached shell assets are refreshed in the background.
+- API requests are never cached. While offline, API calls fail fast with a
+  clear Persian error toast instead of waiting for the request timeout.
+- A persistent offline banner appears whenever `navigator.onLine` is false, and
+  the header connection pill mirrors the same state.
+- `beforeinstallprompt` is captured so the app can show its own **نصب برنامه**
+  button in the header on installable browsers; the button stays hidden until
+  the browser offers installation and disappears after install or dismissal.
 - When a new service worker is waiting, a toast offers a reload instead of
   swapping the app underneath an open tab.
 

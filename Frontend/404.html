@@ -18,6 +18,16 @@
   </head>
 
   <body>
+    <div
+      class="offline-banner"
+      data-offline-banner
+      role="status"
+      aria-live="polite"
+      hidden
+    >
+      شما آفلاین هستید؛ برای ثبت تغییرات و همگام‌سازی به اتصال اینترنت نیاز دارید.
+    </div>
+
     <a class="skip-link" href="#app">پرش به محتوا</a>
 
     <div class="app-shell">
@@ -33,6 +43,14 @@
               <a href="login.html" data-nav="login">ورود</a>
               <a href="groups.html#/groups" data-nav="groups">گروه‌ها</a>
             </nav>
+            <button
+              type="button"
+              class="button button-small button-secondary install-button"
+              data-install-app
+              hidden
+            >
+              نصب برنامه
+            </button>
             <span
               id="connection-status"
               class="status-pill"
@@ -85,6 +103,7 @@
       <p class="noscript">دنگی برای کار کردن به فعال بودن جاوااسکریپت نیاز دارد.</p>
     </noscript>
 
+    <script src="js/offline.js"></script>
     <script type="module" src="js/not-found.js"></script>
   </body>
 </html>

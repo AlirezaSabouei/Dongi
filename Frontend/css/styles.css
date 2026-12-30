@@ -190,6 +190,33 @@ input {
   transform: translateY(0);
 }
 
+.offline-banner {
+  position: fixed;
+  top: 0;
+  inset-inline: 0;
+  z-index: 40;
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid var(--warning);
+  background: var(--surface);
+  color: var(--warning);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+}
+
+body[data-offline="true"] .app-shell {
+  padding-top: var(--offline-banner-height, 0px);
+}
+
+body[data-offline="true"] .app-header {
+  top: var(--offline-banner-height, 0px);
+}
+
+.install-button {
+  white-space: nowrap;
+}
+
 .app-shell {
   display: flex;
   flex-direction: column;
