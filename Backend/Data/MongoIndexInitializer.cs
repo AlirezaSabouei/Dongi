@@ -6,7 +6,8 @@ namespace Dongi.Api.Data;
 /// <summary>
 /// Creates the indexes the API depends on: TTL indexes that let MongoDB remove
 /// expired OTPs and stale rate-limit counters, the unique phone index for users,
-/// and the unique invite-code index plus member lookup index for groups. Index
+/// the unique invite-code index plus member lookup index for groups, and the
+/// group/date index that backs the expense list. Index
 /// creation runs in the background and never blocks startup, so a temporarily
 /// unreachable database does not take the API down.
 /// </summary>
@@ -90,6 +91,15 @@ internal sealed class MongoIndexInitializer(
             new CreateIndexModel<Group>(
                 Builders<Group>.IndexKeys.Ascending(group => group.MemberIds),
                 new CreateIndexOptions { Name = "memberIds" }),
+            cancellationToken: cancellationToken);
+
+        var expenses = database.GetCollection<Expense>(MongoCollections.Expenses);
+        await expenses.Indexes.CreateOneAsync(
+            new CreateIndexModel<Expense>(
+                Builders<Expense>.IndexKeys
+                    .Ascending(expense => expense.GroupId)
+                    .Descending(expense => expense.CreatedAt),
+                new CreateIndexOptions { Name = "groupId_createdAt" }),
             cancellationToken: cancellationToken);
     }
 }

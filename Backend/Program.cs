@@ -64,6 +64,7 @@ builder.Services.AddSingleton<IOtpCodeRepository, MongoOtpCodeRepository>();
 builder.Services.AddSingleton<IOtpRequestLimiter, MongoOtpRequestLimiter>();
 builder.Services.AddSingleton<IUserRepository, MongoUserRepository>();
 builder.Services.AddSingleton<IGroupRepository, MongoGroupRepository>();
+builder.Services.AddSingleton<IExpenseRepository, MongoExpenseRepository>();
 builder.Services.AddHostedService<MongoIndexInitializer>();
 
 builder.Services.AddSingleton<IOtpCodeHasher, OtpCodeHasher>();
@@ -72,6 +73,7 @@ builder.Services.AddSingleton<IOtpService, OtpService>();
 builder.Services.AddSingleton<IAuthService, AuthService>();
 builder.Services.AddSingleton<IInviteCodeGenerator, InviteCodeGenerator>();
 builder.Services.AddSingleton<IGroupService, GroupService>();
+builder.Services.AddSingleton<IExpenseService, ExpenseService>();
 
 // SMS provider selection. ConsoleSmsSender logs the message (and thus the code)
 // and is only used for local development or when explicitly configured.
