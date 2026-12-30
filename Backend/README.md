@@ -12,8 +12,9 @@ Implemented so far:
   creation, listing, and detail
 - `POST /groups/join` and `GET /groups/{id}/invite` — invite-code joining and
   shareable join links
-- `GET /groups/{id}/expenses` — member-only, lean expense list (newest first;
-  empty until the expense write path is added)
+- `GET /groups/{id}/expenses` — member-only, lean expense list (newest first)
+- `POST /groups/{id}/expenses` — member-only expense creation with an equal
+  split and deterministic remainder distribution
 - MongoDB persistence for OTPs, per-phone rate-limit windows, users, groups,
   and expenses
 - TTL indexes so expired OTPs and stale counters are removed automatically;
@@ -76,13 +77,17 @@ docker compose -f docker-compose.dev.yml up --build
 
 | Service | URL |
 | --- | --- |
-| Frontend | <http://localhost:5173/> (or the host's LAN IP) |
-| API | <http://localhost:8082/> |
-| Swagger | <http://localhost:8082/swagger> |
+| Frontend | <http://localhost:5173/> (or `http://<host-lan-ip>:5173/`) |
+| API | <http://localhost:8082/> (or `http://<host-lan-ip>:8082/`) |
+| Swagger | <http://localhost:8082/swagger> (or `http://<host-lan-ip>:8082/swagger`) |
 
-The API container explicitly sets `ASPNETCORE_ENVIRONMENT=Development`
-(`launchSettings.json` is not used inside containers), connects to the bundled
-MongoDB, and uses the console SMS sender. Stop it with
+The API container explicitly sets `ASPNETCORE_ENVIRONMENT=Development` and
+`ASPNETCORE_URLS=http://0.0.0.0:8080` (`launchSettings.json` is not used inside
+containers), connects to the bundled MongoDB, and uses the console SMS sender.
+The published port binds all host interfaces, so other computers on the local
+network can open Swagger and call the API. Compose also sets
+`Cors__AllowedOrigins__0=*`, so the frontend works from any local/LAN origin;
+replace that value with the production frontend origin before deploying. Stop it with
 `docker compose -f docker-compose.dev.yml down`; add `-v` to remove the MongoDB
 volume as well.
 
@@ -190,6 +195,7 @@ only by the invite endpoint.
 | `POST /groups/join` `{ "inviteCode": "ABC12345" }` | `200` group | Idempotent: joining twice is a no-op; unknown code → `404` |
 | `GET /groups/{id}/invite` | `200` `{ inviteCode, joinUrl }` | Members only; `joinUrl` is `{Groups:FrontendBaseUrl}/#/join/{inviteCode}` |
 | `GET /groups/{id}/expenses` | `200` array | Members only; lean summaries, newest first; `403` for non-members, `404` for unknown/malformed ids |
+| `POST /groups/{id}/expenses` | `201` expense with `splits` | Members only; payer is the caller; validated equal split; `400` for invalid payloads, `403` for non-members |
 
 ```bash
 TOKEN="eyJhbGciOiJIUzI1NiIs..."   # from POST /auth/verify-code
@@ -243,6 +249,36 @@ Amounts are integer Rials. Split internals (`includedMemberIds`, `splits`) and
 the optional `description` stay out of the list; the expense detail endpoint
 exposes them. A fresh group returns `200 []`, so the group page can render its
 empty state before any expense exists.
+
+`POST /groups/{id}/expenses` accepts
+`{ title, description?, amount, includedMemberIds }`. The payer is always the
+authenticated caller (`sub`), the title must be non-empty, the amount must be a
+positive integer, and every included id (including the payer) must belong to
+the group. The response is the stored expense:
+
+```json
+{
+  "id": "66f...",
+  "groupId": "66e...",
+  "title": "Dinner",
+  "description": "Shared dinner",
+  "amount": 1000,
+  "payerId": "66d...",
+  "includedMemberIds": ["66a...", "66b...", "66c..."],
+  "splits": [
+    { "userId": "66a...", "amount": 334 },
+    { "userId": "66b...", "amount": 333 },
+    { "userId": "66c...", "amount": 333 }
+  ],
+  "createdAt": "2026-11-28T10:00:00Z"
+}
+```
+
+The equal-split remainder rule is `base = floor(amount / n)` and
+`remainder = amount % n`; the first `remainder` members in the input
+`includedMemberIds` order receive one extra Rial each. `includedMemberIds` and
+`splits` keep that same order, so shares are deterministic and always sum to
+`amount`.
 
 ## Authentication rules
 
@@ -324,6 +360,8 @@ a controllable clock and a capturing SMS sender to cover:
 - idempotent joins, invalid codes (`404`), and invite-code collision retries
 - expense lists: empty results, newest-first ordering, lean response shape, and
   member-only/unknown-group access rules
+- expense creation: equal splits, remainder distribution, validation failures,
+  payer inclusion, and member-only/unauthenticated access
 
 Run them with:
 
