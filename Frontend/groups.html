@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>گروه‌ها · دنگی</title>
+    <meta
+      name="description"
+      content="گروه‌های خرج مشترک شما در دنگی؛ گروه بسازید یا با کد دعوت به گروهی بپیوندید."
+    />
+    <meta name="theme-color" content="#0b1120" />
+    <meta name="color-scheme" content="light dark" />
+
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180" />
+
+    <link rel="stylesheet" href="css/styles.css" />
+    <script src="js/guard.js" data-auth="required"></script>
+    <script src="js/config.js"></script>
+  </head>
+
+  <body data-auth="required">
+    <a class="skip-link" href="#app">پرش به محتوا</a>
+
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="app-header-inner">
+          <a class="brand" href="groups.html#/groups" aria-label="خانهٔ دنگی">
+            <img class="brand-mark" src="icons/icon.svg" alt="" width="34" height="34" />
+            <span class="brand-name">دنگی</span>
+          </a>
+
+          <div class="header-tools">
+            <nav class="app-nav" aria-label="ناوبری اصلی">
+              <a href="login.html" data-nav="login">ورود</a>
+              <a href="groups.html#/groups" data-nav="groups" aria-current="page">گروه‌ها</a>
+            </nav>
+            <button type="button" class="button button-small button-ghost" data-logout>
+              خروج
+            </button>
+            <span
+              id="connection-status"
+              class="status-pill"
+              data-state="online"
+              role="status"
+              aria-live="polite"
+            >
+              آنلاین
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <main id="app" class="app-main" tabindex="-1">
+        <section class="view" data-view="list" aria-labelledby="groups-title">
+          <header class="view-header">
+            <div>
+              <p class="eyebrow">فضاهای شما</p>
+              <h1 id="groups-title">گروه‌ها</h1>
+              <p class="lede">
+                هر خرج مشترک درون یک گروه ثبت می‌شود. یک گروه بسازید یا با کد دعوت
+                به گروه دوستانتان بپیوندید.
+              </p>
+            </div>
+            <div class="view-actions button-row">
+              <button type="button" class="button button-primary" data-open-create>
+                گروه جدید
+              </button>
+              <button type="button" class="button button-secondary" data-open-join>
+                ورود با کد دعوت
+              </button>
+            </div>
+          </header>
+
+          <p class="form-status groups-status" data-groups-status role="status" aria-live="polite"></p>
+
+          <div class="card groups-state" data-groups-loading role="status" aria-live="polite">
+            <div class="skeleton-rows" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+            </div>
+            <p class="loading">در حال بارگذاری گروه‌ها…</p>
+          </div>
+
+          <div class="card groups-state" data-groups-error role="alert" hidden>
+            <p class="eyebrow">خطا</p>
+            <h2>گروه‌ها بارگذاری نشد</h2>
+            <p class="muted" data-groups-error-message></p>
+            <div class="button-row">
+              <button type="button" class="button button-secondary" data-retry>
+                تلاش دوباره
+              </button>
+            </div>
+          </div>
+
+          <div class="card groups-state empty-state" data-groups-empty hidden>
+            <span class="avatar avatar-lg" aria-hidden="true">👥</span>
+            <h2>هنوز گروهی ندارید</h2>
+            <p class="muted">
+              اولین گروه را بسازید تا خرج‌های مشترک را با دوستانتان تقسیم کنید.
+            </p>
+            <div class="button-row">
+              <button type="button" class="button button-primary" data-empty-create>
+                ساختن اولین گروه
+              </button>
+              <button type="button" class="button button-secondary" data-empty-join>
+                پیوستن با کد
+              </button>
+            </div>
+          </div>
+
+          <ul class="group-list" data-group-list aria-label="گروه‌های شما" hidden></ul>
+        </section>
+
+        <section class="view" data-view="detail" aria-labelledby="group-title" hidden>
+          <a class="back-link" href="groups.html#/groups" data-back-to-groups>
+            ← همهٔ گروه‌ها
+          </a>
+
+          <div class="card groups-state" data-detail-loading role="status" aria-live="polite">
+            <p class="loading">در حال بارگذاری گروه…</p>
+          </div>
+
+          <div class="card groups-state" data-detail-error role="alert" hidden>
+            <p class="eyebrow">گروه</p>
+            <h2 data-detail-error-title>گروه پیدا نشد</h2>
+            <p class="muted" data-detail-error-message></p>
+            <div class="button-row">
+              <a
+                class="button button-secondary"
+                href="groups.html#/groups"
+                data-detail-error-back
+              >
+                بازگشت به گروه‌ها
+              </a>
+              <button type="button" class="button button-ghost" data-detail-retry>
+                تلاش دوباره
+              </button>
+            </div>
+          </div>
+
+          <div class="detail-stack" data-detail-content hidden>
+            <header class="view-header group-header">
+              <span class="avatar avatar-lg" aria-hidden="true" data-detail-initials>گ</span>
+              <div>
+                <p class="eyebrow">گروه</p>
+                <h1 id="group-title" data-detail-name>گروه</h1>
+                <p class="lede" data-detail-meta></p>
+              </div>
+              <div class="view-actions button-row group-actions">
+                <button type="button" class="button button-primary" data-open-expense>
+                  افزودن هزینه
+                </button>
+                <button type="button" class="button button-secondary" data-invite>
+                  دعوت دوستان
+                </button>
+              </div>
+            </header>
+
+            <div class="stat-grid">
+              <div class="stat-card">
+                <span class="stat-label">اعضا</span>
+                <span class="stat-value" data-detail-members>—</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">هزینه‌ها</span>
+                <span class="stat-value" data-detail-expense-count>—</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">جمع هزینه‌ها</span>
+                <span class="stat-value stat-value-small" data-detail-expense-total>—</span>
+              </div>
+            </div>
+
+            <section class="card detail-section" aria-labelledby="group-members-title">
+              <div class="section-heading">
+                <h2 id="group-members-title">اعضای گروه</h2>
+              </div>
+              <ul
+                class="member-list"
+                data-detail-member-list
+                aria-label="اعضای گروه"
+              ></ul>
+              <p class="muted" data-detail-members-note hidden></p>
+            </section>
+
+            <section class="card detail-section" aria-labelledby="expenses-title">
+              <div class="section-heading">
+                <h2 id="expenses-title">هزینه‌ها</h2>
+                <span class="section-meta muted" data-expenses-count></span>
+              </div>
+
+              <div
+                class="expenses-state"
+                data-expenses-loading
+                role="status"
+                aria-live="polite"
+              >
+                <p class="loading">در حال بارگذاری هزینه‌ها…</p>
+              </div>
+
+              <div class="expenses-state" data-expenses-error role="alert" hidden>
+                <p class="muted" data-expenses-error-message></p>
+                <button
+                  type="button"
+                  class="button button-secondary button-small"
+                  data-expenses-retry
+                >
+                  تلاش دوباره
+                </button>
+              </div>
+
+              <div class="expenses-empty" data-expenses-empty hidden>
+                <span class="avatar" aria-hidden="true">🧾</span>
+                <p class="muted">هنوز هزینه‌ای ثبت نشده است.</p>
+              </div>
+
+              <ul
+                class="expense-list"
+                data-expense-list
+                aria-label="هزینه‌های گروه"
+                hidden
+              ></ul>
+            </section>
+          </div>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        <p>دنگی &middot; خرج‌های مشترک</p>
+        <p class="app-footer-meta">
+          API <code id="api-base-label" dir="ltr">http://192.168.1.8:8082</code>
+        </p>
+      </footer>
+    </div>
+
+    <dialog class="modal" data-create-dialog aria-labelledby="create-group-title">
+      <form class="modal-form" data-create-form novalidate>
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">گروه تازه</p>
+            <h2 id="create-group-title">ساخت گروه</h2>
+          </div>
+          <button type="button" class="icon-button" data-close-create aria-label="بستن">
+            ×
+          </button>
+        </header>
+
+        <label class="field" for="create-group-name">
+          <span>نام گروه</span>
+          <input
+            id="create-group-name"
+            name="name"
+            type="text"
+            autocomplete="off"
+            maxlength="100"
+            placeholder="مثلاً سفر یزد"
+            aria-describedby="create-group-hint create-group-error"
+            required
+          />
+        </label>
+        <p id="create-group-hint" class="field-hint">
+          یک نام کوتاه و گویا انتخاب کنید؛ حداکثر ۱۰۰ نویسه.
+        </p>
+        <p id="create-group-error" class="field-error" data-create-error role="alert"></p>
+
+        <div class="button-row">
+          <button type="submit" class="button button-primary" data-create-submit>
+            ساختن گروه
+          </button>
+          <button type="button" class="button button-secondary" data-close-create>
+            انصراف
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" data-join-dialog aria-labelledby="join-group-title">
+      <form class="modal-form" data-join-form novalidate>
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">کد دعوت</p>
+            <h2 id="join-group-title">پیوستن به گروه</h2>
+          </div>
+          <button type="button" class="icon-button" data-close-join aria-label="بستن">
+            ×
+          </button>
+        </header>
+
+        <label class="field" for="join-code">
+          <span>کد دعوت</span>
+          <input
+            id="join-code"
+            name="inviteCode"
+            type="text"
+            dir="ltr"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="64"
+            placeholder="ABC12345"
+            aria-describedby="join-code-hint join-code-error"
+            required
+          />
+        </label>
+        <p id="join-code-hint" class="field-hint">
+          کد دعوتی که میزبان برایتان فرستاده است را وارد کنید.
+        </p>
+        <p id="join-code-error" class="field-error" data-join-error role="alert"></p>
+
+        <div class="button-row">
+          <button type="submit" class="button button-primary" data-join-submit>
+            پیوستن به گروه
+          </button>
+          <button type="button" class="button button-secondary" data-close-join>
+            انصراف
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog
+      class="modal modal-wide"
+      data-expense-dialog
+      aria-labelledby="expense-dialog-title"
+    >
+      <form class="modal-form" data-expense-form novalidate>
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">هزینهٔ تازه</p>
+            <h2 id="expense-dialog-title">افزودن هزینه</h2>
+          </div>
+          <button type="button" class="icon-button" data-close-expense aria-label="بستن">
+            ×
+          </button>
+        </header>
+
+        <label class="field" for="expense-title-input">
+          <span>عنوان</span>
+          <input
+            id="expense-title-input"
+            name="title"
+            type="text"
+            autocomplete="off"
+            maxlength="200"
+            placeholder="مثلاً شام"
+            aria-describedby="expense-title-error"
+            required
+          />
+        </label>
+        <p
+          id="expense-title-error"
+          class="field-error"
+          data-expense-title-error
+          role="alert"
+        ></p>
+
+        <label class="field" for="expense-description">
+          <span>توضیح (اختیاری)</span>
+          <textarea
+            id="expense-description"
+            name="description"
+            rows="2"
+            maxlength="1000"
+            placeholder="جزئیات کوتاه…"
+            aria-describedby="expense-description-error"
+          ></textarea>
+        </label>
+        <p
+          id="expense-description-error"
+          class="field-error"
+          data-expense-description-error
+          role="alert"
+        ></p>
+
+        <label class="field" for="expense-amount">
+          <span>مبلغ (ریال)</span>
+          <input
+            id="expense-amount"
+            class="amount-input"
+            name="amount"
+            type="text"
+            inputmode="numeric"
+            dir="ltr"
+            autocomplete="off"
+            placeholder="۳٬۰۰۰"
+            aria-describedby="expense-amount-hint expense-amount-error"
+            required
+          />
+        </label>
+        <p id="expense-amount-hint" class="field-hint">
+          عدد صحیح و بزرگ‌تر از صفر؛ مثلاً ۳٬۰۰۰ ریال.
+        </p>
+        <p
+          id="expense-amount-error"
+          class="field-error"
+          data-expense-amount-error
+          role="alert"
+        ></p>
+
+        <fieldset
+          class="member-picker"
+          aria-describedby="expense-members-hint expense-members-error"
+        >
+          <legend>تقسیم بین</legend>
+          <p id="expense-members-hint" class="field-hint">
+            پرداخت‌کننده شما هستید و همیشه در تقسیم می‌ماند؛ بقیهٔ اعضا را می‌توانید
+            انتخاب کنید.
+          </p>
+          <ul
+            class="member-option-list"
+            data-expense-members
+            aria-label="اعضای تقسیم"
+          ></ul>
+          <p
+            id="expense-members-error"
+            class="field-error"
+            data-expense-members-error
+            role="alert"
+          ></p>
+        </fieldset>
+
+        <div class="split-preview" data-expense-preview aria-live="polite">
+          <p class="split-preview-empty">
+            برای دیدن تقسیم، مبلغ و حداقل یک عضو را مشخص کنید.
+          </p>
+        </div>
+
+        <p class="form-status" data-expense-error role="alert"></p>
+
+        <div class="button-row">
+          <button type="submit" class="button button-primary" data-expense-submit>
+            ثبت هزینه
+          </button>
+          <button type="button" class="button button-secondary" data-close-expense>
+            انصراف
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog
+      class="modal modal-wide"
+      data-expense-detail-dialog
+      aria-labelledby="expense-detail-title"
+    >
+      <div class="modal-form">
+        <header class="modal-header">
+          <div>
+            <p class="eyebrow">جزئیات هزینه</p>
+            <h2 id="expense-detail-title" data-expense-detail-title>هزینه</h2>
+          </div>
+          <button
+            type="button"
+            class="icon-button"
+            data-close-expense-detail
+            aria-label="بستن جزئیات هزینه"
+          >
+            ×
+          </button>
+        </header>
+
+        <div
+          class="expenses-state"
+          data-expense-detail-loading
+          role="status"
+          aria-live="polite"
+        >
+          <p class="loading">در حال بارگذاری جزئیات هزینه…</p>
+        </div>
+
+        <div class="expenses-state" data-expense-detail-error role="alert" hidden>
+          <h3 class="expense-detail-error-title" data-expense-detail-error-title>
+            جزئیات هزینه بارگذاری نشد
+          </h3>
+          <p class="muted" data-expense-detail-error-message></p>
+          <div class="button-row">
+            <button
+              type="button"
+              class="button button-secondary button-small"
+              data-expense-detail-retry
+            >
+              تلاش دوباره
+            </button>
+          </div>
+        </div>
+
+        <div class="expense-detail" data-expense-detail-content hidden>
+          <div class="expense-detail-total">
+            <span class="expense-detail-total-label">مبلغ کل</span>
+            <strong
+              class="expense-detail-total-value"
+              data-expense-detail-amount
+            ></strong>
+          </div>
+
+          <dl class="detail-grid">
+            <div class="detail-field">
+              <dt>پرداخت‌کننده</dt>
+              <dd data-expense-detail-payer></dd>
+            </div>
+            <div class="detail-field">
+              <dt>تاریخ</dt>
+              <dd data-expense-detail-date></dd>
+            </div>
+            <div class="detail-field" data-expense-detail-description-field hidden>
+              <dt>توضیح</dt>
+              <dd data-expense-detail-description></dd>
+            </div>
+          </dl>
+
+          <section
+            class="expense-detail-splits"
+            aria-labelledby="expense-detail-splits-title"
+          >
+            <div class="section-heading">
+              <h3 id="expense-detail-splits-title">تقسیم هزینه</h3>
+              <span class="section-meta muted" data-expense-detail-splits-count></span>
+            </div>
+            <p class="muted" data-expense-detail-splits-note hidden></p>
+            <ul
+              class="split-list"
+              data-expense-detail-splits
+              aria-label="سهم هر عضو"
+            ></ul>
+          </section>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="button button-secondary" data-close-expense-detail>
+            بازگشت به گروه
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="app-toast" data-toast role="status" aria-live="polite" hidden></div>
+
+    <div id="update-toast" class="update-toast" role="status" aria-live="polite" hidden>
+      <p class="update-toast-text">نسخهٔ تازه‌ای از دنگی آماده است.</p>
+      <div class="update-toast-actions">
+        <button type="button" class="button button-small" data-update-reload>بارگذاری مجدد</button>
+        <button type="button" class="button button-small button-ghost" data-update-dismiss>
+          بعداً
+        </button>
+      </div>
+    </div>
+
+    <noscript>
+      <p class="noscript">دنگی برای کار کردن به فعال بودن جاوااسکریپت نیاز دارد.</p>
+    </noscript>
+
+    <script type="module" src="js/groups.js"></script>
+  </body>
+</html>
