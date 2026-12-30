@@ -10,6 +10,11 @@ public interface IExpenseService
     Task<IReadOnlyList<Expense>> ListForGroupAsync(
         ObjectId groupId,
         CancellationToken cancellationToken);
+
+    Task<Expense?> GetForGroupAsync(
+        ObjectId groupId,
+        ObjectId expenseId,
+        CancellationToken cancellationToken);
 }
 
 internal sealed class ExpenseService(IExpenseRepository expenses) : IExpenseService
@@ -18,4 +23,10 @@ internal sealed class ExpenseService(IExpenseRepository expenses) : IExpenseServ
         ObjectId groupId,
         CancellationToken cancellationToken) =>
         expenses.ListForGroupAsync(groupId, cancellationToken);
+
+    public Task<Expense?> GetForGroupAsync(
+        ObjectId groupId,
+        ObjectId expenseId,
+        CancellationToken cancellationToken) =>
+        expenses.GetForGroupAsync(groupId, expenseId, cancellationToken);
 }

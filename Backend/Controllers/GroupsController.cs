@@ -33,6 +33,9 @@ public sealed class GroupsController(
     private static readonly MessageResponse NotAMemberMessage =
         new("You are not a member of this group.");
 
+    private static readonly MessageResponse ExpenseNotFoundMessage =
+        new("Expense not found.");
+
     private static readonly MessageResponse InvalidInviteCodeMessage =
         new("Invalid invite code.");
 
@@ -170,6 +173,61 @@ public sealed class GroupsController(
     }
 
     /// <summary>
+    /// Returns one group's expense with its full split breakdown. Only members
+    /// may read it. An expense id that belongs to another group is treated as
+    /// not found so its existence is not leaked across groups.
+    /// </summary>
+    [HttpGet("{id}/expenses/{expenseId}")]
+    [ProducesResponseType<ExpenseDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ExpenseDetailResponse>> GetExpense(
+        string id,
+        string expenseId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUserId(out var userId))
+        {
+            return Unauthorized();
+        }
+
+        if (!ObjectId.TryParse(id, out var groupId))
+        {
+            return NotFound(GroupNotFoundMessage);
+        }
+
+        var group = await groupService.GetAsync(groupId, cancellationToken);
+
+        if (group is null)
+        {
+            return NotFound(GroupNotFoundMessage);
+        }
+
+        if (!IsMember(group, userId))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, NotAMemberMessage);
+        }
+
+        if (!ObjectId.TryParse(expenseId, out var expenseObjectId))
+        {
+            return NotFound(ExpenseNotFoundMessage);
+        }
+
+        var expense = await expenseService.GetForGroupAsync(
+            groupId,
+            expenseObjectId,
+            cancellationToken);
+
+        if (expense is null)
+        {
+            return NotFound(ExpenseNotFoundMessage);
+        }
+
+        return Ok(ToDetailResponse(expense));
+    }
+
+    /// <summary>
     /// Joins the group that owns the invite code. Joining again is a successful
     /// no-op, so a retried request is safe.
     /// </summary>
@@ -260,4 +318,17 @@ public sealed class GroupsController(
         expense.PayerId.ToString(),
         expense.CreatedAt,
         expense.IncludedMemberIds.Count);
+
+    private static ExpenseDetailResponse ToDetailResponse(Expense expense) => new(
+        expense.Id.ToString(),
+        expense.GroupId.ToString(),
+        expense.Title,
+        expense.Description,
+        expense.Amount,
+        expense.PayerId.ToString(),
+        expense.IncludedMemberIds.Select(memberId => memberId.ToString()).ToArray(),
+        expense.Splits
+            .Select(split => new ExpenseSplitResponse(split.UserId.ToString(), split.Amount))
+            .ToArray(),
+        expense.CreatedAt);
 }

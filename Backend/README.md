@@ -14,6 +14,8 @@ Implemented so far:
   shareable join links
 - `GET /groups/{id}/expenses` — member-only, lean expense list (newest first;
   empty until the expense write path is added)
+- `GET /groups/{id}/expenses/{expenseId}` — member-only full expense detail
+  including per-member splits; expenses from other groups return 404
 - MongoDB persistence for OTPs, per-phone rate-limit windows, users, groups,
   and expenses
 - TTL indexes so expired OTPs and stale counters are removed automatically;
@@ -109,6 +111,7 @@ without them the API fails fast with a clear configuration error.
 | POST   | `/groups/join`      | all         | Join a group by invite code              |
 | GET    | `/groups/{id}/invite` | all       | Invite code and shareable join URL       |
 | GET    | `/groups/{id}/expenses` | all     | Lean expense list, members only          |
+| GET    | `/groups/{id}/expenses/{expenseId}` | all | Full expense detail with splits, members only |
 | GET    | `/swagger`          | Development | Swagger UI                               |
 | GET    | `/swagger/v1/swagger.json` | Development | OpenAPI document                  |
 

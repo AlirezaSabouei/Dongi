@@ -166,6 +166,163 @@ public sealed class ExpenseEndpointsTests : IClassFixture<DongiApiFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Detail_ByMember_Returns200WithFullExpenseAndSplitsSummingToAmount()
+    {
+        var owner = ObjectId.GenerateNewId();
+        var payer = ObjectId.GenerateNewId();
+        using var client = _factory.CreateAuthenticatedClient(owner);
+        var group = await GroupApiHelpers.CreateGroupAsync(client, "Trip");
+        var groupId = ObjectId.Parse(group.Id());
+
+        var now = TruncateToMilliseconds(_factory.Clock.GetUtcNow().UtcDateTime);
+
+        var expense = new Expense
+        {
+            Id = ObjectId.GenerateNewId(),
+            GroupId = groupId,
+            Title = "Dinner",
+            Description = "Shared dinner",
+            Amount = 3_001,
+            PayerId = payer,
+            IncludedMemberIds = [owner, payer],
+            Splits =
+            [
+                new ExpenseSplit { UserId = owner, Amount = 1_501 },
+                new ExpenseSplit { UserId = payer, Amount = 1_500 },
+            ],
+            CreatedAt = now,
+        };
+
+        var collection = _factory.Database.GetCollection<Expense>(MongoCollections.Expenses);
+        await collection.InsertOneAsync(expense);
+
+        var response = await client.GetAsync($"/groups/{group.Id()}/expenses/{expense.Id}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var json = await DongiApiFactory.ReadJsonAsync(response);
+        var root = json.RootElement;
+
+        Assert.Equal(expense.Id.ToString(), root.GetProperty("id").GetString());
+        Assert.Equal(groupId.ToString(), root.GetProperty("groupId").GetString());
+        Assert.Equal("Dinner", root.GetProperty("title").GetString());
+        Assert.Equal("Shared dinner", root.GetProperty("description").GetString());
+        Assert.Equal(3_001, root.GetProperty("amount").GetInt64());
+        Assert.Equal(payer.ToString(), root.GetProperty("payerId").GetString());
+        Assert.Equal(expense.CreatedAt, root.GetProperty("createdAt").GetDateTime());
+
+        var included = root.GetProperty("includedMemberIds")
+            .EnumerateArray()
+            .Select(value => value.GetString())
+            .ToArray();
+        Assert.Equal(new[] { owner.ToString(), payer.ToString() }, included);
+
+        var splits = root.GetProperty("splits").EnumerateArray().ToArray();
+        Assert.Equal(2, splits.Length);
+
+        var splitTotal = 0L;
+        foreach (var split in splits)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(split.GetProperty("userId").GetString()));
+            splitTotal += split.GetProperty("amount").GetInt64();
+        }
+
+        Assert.Equal(expense.Amount, splitTotal);
+    }
+
+    [Fact]
+    public async Task Detail_ByNonMember_Returns403()
+    {
+        var owner = ObjectId.GenerateNewId();
+        using var ownerClient = _factory.CreateAuthenticatedClient(owner);
+        using var outsiderClient = _factory.CreateAuthenticatedClient(ObjectId.GenerateNewId());
+        var group = await GroupApiHelpers.CreateGroupAsync(ownerClient, "Trip");
+        var groupId = ObjectId.Parse(group.Id());
+
+        var expense = new Expense
+        {
+            Id = ObjectId.GenerateNewId(),
+            GroupId = groupId,
+            Title = "Dinner",
+            Amount = 3_000,
+            PayerId = owner,
+            IncludedMemberIds = [owner],
+            Splits = [new ExpenseSplit { UserId = owner, Amount = 3_000 }],
+            CreatedAt = _factory.Clock.GetUtcNow().UtcDateTime,
+        };
+
+        var collection = _factory.Database.GetCollection<Expense>(MongoCollections.Expenses);
+        await collection.InsertOneAsync(expense);
+
+        var response = await outsiderClient.GetAsync($"/groups/{group.Id()}/expenses/{expense.Id}");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        using var json = await DongiApiFactory.ReadJsonAsync(response);
+        Assert.Equal(
+            "You are not a member of this group.",
+            json.RootElement.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task Detail_ExpenseFromAnotherGroup_Returns404()
+    {
+        var owner = ObjectId.GenerateNewId();
+        using var client = _factory.CreateAuthenticatedClient(owner);
+        var groupX = await GroupApiHelpers.CreateGroupAsync(client, "Trip X");
+        var groupY = await GroupApiHelpers.CreateGroupAsync(client, "Trip Y");
+        var groupXId = ObjectId.Parse(groupX.Id());
+
+        var expense = new Expense
+        {
+            Id = ObjectId.GenerateNewId(),
+            GroupId = groupXId,
+            Title = "Dinner",
+            Amount = 3_000,
+            PayerId = owner,
+            IncludedMemberIds = [owner],
+            Splits = [new ExpenseSplit { UserId = owner, Amount = 3_000 }],
+            CreatedAt = _factory.Clock.GetUtcNow().UtcDateTime,
+        };
+
+        var collection = _factory.Database.GetCollection<Expense>(MongoCollections.Expenses);
+        await collection.InsertOneAsync(expense);
+
+        var response = await client.GetAsync($"/groups/{groupY.Id()}/expenses/{expense.Id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Detail_OnUnknownOrMalformedIds_Returns404()
+    {
+        using var client = _factory.CreateAuthenticatedClient(ObjectId.GenerateNewId());
+        var group = await GroupApiHelpers.CreateGroupAsync(client, "Trip");
+
+        var randomId = await client.GetAsync(
+            $"/groups/{group.Id()}/expenses/{ObjectId.GenerateNewId()}");
+        var malformedExpenseId = await client.GetAsync(
+            $"/groups/{group.Id()}/expenses/not-an-object-id");
+        var malformedGroupId = await client.GetAsync(
+            $"/groups/not-an-object-id/expenses/{ObjectId.GenerateNewId()}");
+
+        Assert.Equal(HttpStatusCode.NotFound, randomId.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, malformedExpenseId.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, malformedGroupId.StatusCode);
+    }
+
+    [Fact]
+    public async Task Detail_WithoutToken_Returns401()
+    {
+        using var anonymous = _factory.CreateClient();
+
+        var response = await anonymous.GetAsync(
+            $"/groups/{ObjectId.GenerateNewId()}/expenses/{ObjectId.GenerateNewId()}");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     private static DateTime TruncateToMilliseconds(DateTime value) =>
         value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMillisecond));
 }
