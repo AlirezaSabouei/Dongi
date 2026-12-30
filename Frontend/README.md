@@ -90,7 +90,9 @@ require an HTTP origin.
 
 ### API
 
-The frontend is currently configured for the temporary development backend:
+The frontend API base URL is currently hardcoded to the local/LAN development
+backend at `http://192.168.1.8:8082`, the port the Docker Compose stack
+publishes:
 
 | Item | Address |
 | --- | --- |
@@ -98,65 +100,55 @@ The frontend is currently configured for the temporary development backend:
 | Health | <http://192.168.1.8:8082/health> |
 | Swagger | <http://192.168.1.8:8082/swagger> |
 
-The browser machine must be able to reach that host, and the backend must allow
-the frontend origin through `Cors:AllowedOrigins`. For local/LAN development the
-backend currently allows **any origin** (`"AllowedOrigins": ["*"]`); API requests
-still require a JWT, so this only relaxes the browser CORS check. Replace `*`
-with the real frontend origin(s) before deploying. The temporary API is plain
-HTTP, so serve the frontend over HTTP as well; an HTTPS-hosted frontend would be
-blocked as mixed content.
+Edit `apiBaseUrl` in `js/config.js` when the backend address changes, or override
+it at runtime by defining `window.DONGI_CONFIG` before `js/config.js` loads. The
+backend must allow the frontend origin through `Cors:AllowedOrigins`. For
+local/LAN development the backend currently allows **any origin**
+(`"AllowedOrigins": ["*"]`, and the Compose stack sets
+`Cors__AllowedOrigins__0: "*"` explicitly); API requests still require a JWT, so
+this only relaxes the browser CORS check. Replace `*` with the real frontend
+origin(s) before deploying. The local API is plain HTTP, so serve the frontend
+over HTTP as well; an HTTPS-hosted frontend would be blocked as mixed content.
 
-The temporary deployment currently exposes only auth, groups, and health:
-`GET/POST /groups/{id}/expenses` and `GET /groups/{id}/expenses/{expenseId}` are
-not live there yet. Until they ship (backend issues
-[#7](https://github.com/AlirezaSabouei/Dongi/issues/7) and
-[#10](https://github.com/AlirezaSabouei/Dongi/issues/10)), the group page falls
-back to the empty expenses state and expense detail deep links show the 404
-view. The client implements the documented contracts, so the expense list,
-add-expense form, and detail dialog start working as soon as those endpoints are
-deployed.
+The API now includes `GET/POST /groups/{id}/expenses`; the expense detail
+endpoint (`GET /groups/{id}/expenses/{expenseId}`) still falls back to the list
+summary until it ships.
 
 ### Accessing from another device on the LAN
 
 To let another computer on the same network use the app:
 
-1. Find the host PC's LAN IP (`ip addr` on Linux, `ipconfig` on Windows). The
-   checked-in config assumes `192.168.1.8`.
-2. Start the backend bound to all interfaces on port `8082` (the port the
-   frontend expects):
-
-   ```bash
-   cd Backend
-   dotnet run --launch-profile lan
-   ```
-
-3. Serve the frontend so it is reachable from the network:
+1. Find the host PC's LAN IP (`ip addr` on Linux, `ipconfig` on Windows).
+2. Serve the frontend so it is reachable from the network, and open
+   `http://<host-lan-ip>:5173/` on the other computer:
 
    ```bash
    npx serve Frontend -l 5173
    ```
 
-4. On the other computer, open `http://192.168.1.8:5173/`.
+3. Run the backend on the same host, either in Docker or directly:
 
-Or run the whole stack in Docker — MongoDB, the API, and this frontend:
+   ```bash
+   # Docker Compose (recommended for the local/LAN stack)
+   docker compose -f docker-compose.dev.yml up --build
 
-```bash
-# from the repository root
-docker compose -f docker-compose.dev.yml up --build
-```
+   # or directly with the LAN launch profile
+   cd Backend
+   dotnet run --launch-profile lan
+   ```
 
-The compose file sets `ASPNETCORE_ENVIRONMENT=Development` and the API port
-mapping for you, so no `launchSettings.json` or manual environment variables are
-needed.
-
-Because development CORS allows any origin, only these two need changing if the
-host IP changes (restart the backend afterwards):
-
-- `Backend/appsettings.Development.json` → `Groups:FrontendBaseUrl`
-- `Frontend/js/config.js` → `apiBaseUrl`
-
-Also allow inbound TCP `8082` (API) and `5173` (frontend) through the host
+Both bind the API on all interfaces and publish it on port `8082`, where the
+frontend expects it. Swagger is available at `http://<host-lan-ip>:8082/swagger`
+(the Compose stack runs in Development). The Compose frontend service also maps
+port `5173`, so only that port and `8082` need to be allowed through the host
 firewall.
+
+The frontend API address is hardcoded to `http://192.168.1.8:8082` in
+`js/config.js`; update that value if the host IP changes. Invite links use
+`Groups:FrontendBaseUrl` from `Backend/appsettings.Development.json`
+(`http://192.168.1.8:5173` by default); update that value too if the host IP
+changes and restart the backend. Because development CORS allows any origin, no
+origin list needs updating while developing.
 
 When deploying, replace `"*"` in `Backend/appsettings.Development.json` with
 the actual frontend origin(s) — or configure it on the server — so the API is

@@ -5,9 +5,9 @@
  * value by defining `window.DONGI_CONFIG` earlier (for example from a
  * deployment-specific inline script). Values here are only defaults.
  *
- * The API base URL currently points at the temporary development backend at
- * http://192.168.1.8:8082 (Swagger: http://192.168.1.8:8082/swagger). Change it
- * when the backend moves, e.g.:
+ * The API base URL is hardcoded to the current local/LAN development backend
+ * at http://192.168.1.8:8082 (Swagger: http://192.168.1.8:8082/swagger). Edit
+ * the value below when the backend moves, e.g.:
  *
  *   window.DONGI_CONFIG = { apiBaseUrl: 'https://api.dongi.example' };
  */

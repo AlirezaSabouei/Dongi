@@ -32,10 +32,14 @@ services:
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      # Listen on all interfaces inside the container; the port mapping below
+      # then exposes Swagger/API on every host interface for the local network.
+      ASPNETCORE_URLS: http://0.0.0.0:8080
       MongoDb__ConnectionString: mongodb://mongo:27017
       MongoDb__DatabaseName: dongi_dev
       # Development already allows any origin; keep it explicit so this stack
-      # still works if the checked-in policy is tightened later.
+      # still works if the checked-in policy is tightened later. Replace "*"
+      # with the production frontend origin when deploying.
       Cors__AllowedOrigins__0: "*"
     ports:
       - "8082:8080"

@@ -28,9 +28,10 @@ npx serve Frontend -l 5173
 
 The frontend needs Node.js (for `npx serve`), Python 3 (`python -m http.server
 5173 --directory Frontend`), or any static file server. The temporary development
-API is configured at <http://192.168.1.8:8082> (Swagger:
-<http://192.168.1.8:8082/swagger>); see
-[`Frontend/README.md`](Frontend/README.md) for switching back to a local API.
+The frontend is currently hardcoded to the local Docker Compose API at
+<http://192.168.1.8:8082> (Swagger: <http://192.168.1.8:8082/swagger>); change
+`apiBaseUrl` in `Frontend/js/config.js` when the backend moves. See
+[`Frontend/README.md`](Frontend/README.md) for details.
 
 ## What works
 
