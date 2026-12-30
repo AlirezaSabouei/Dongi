@@ -52,6 +52,12 @@ API is configured at <http://192.168.1.8:8082> (Swagger:
   locked in, and a live per-person preview follows the backend's equal-split
   remainder rule. Submitting calls `POST /groups/{id}/expenses`, closes the
   modal, and refreshes the list; client and server errors stay inline.
+- Expense detail dialog at
+  `groups.html#/groups/{id}/expenses/{expenseId}`, fed by
+  `GET /groups/{id}/expenses/{expenseId}`: title, optional description, total,
+  payer resolved to a member name (or **شما**), date, and each member's share
+  with a **پرداخت‌کننده** badge. Closing returns to the group page with the list
+  intact; 403 and 404 render distinct messages, and deep links work.
 - Persian RTL UI, light/dark themes, installable PWA shell, and an offline
   fallback for visited pages.
 
@@ -62,6 +68,7 @@ API is configured at <http://192.168.1.8:8082> (Swagger:
 | `login.html` | Phone sign-in flow (signed-out only) |
 | `groups.html#/groups` | Group list, create dialog, join dialog |
 | `groups.html#/groups/{id}` | Group detail for members |
+| `groups.html#/groups/{id}/expenses/{expenseId}` | Expense detail dialog over the group page |
 | `groups.html#/join/{code}` | Group list with the join dialog pre-filled |
 | `group.html?id={id}` | Legacy group link; redirects to the hash route |
 | `404.html` | Not-found page |

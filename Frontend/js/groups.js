@@ -16,6 +16,7 @@ import {
   createGroup,
   createGroupExpense,
   getGroup,
+  getGroupExpense,
   getGroupInvite,
   joinGroup,
   listGroupExpenses,
@@ -24,12 +25,16 @@ import {
 import { clearAuthToken, getAuthUserId } from './auth.js';
 import {
   calculateEqualSplit,
+  expenseIdOf,
   formatExpenseAmount,
   normalizeMemberIds,
   parseRialAmount,
   renderExpenseList,
   sumExpenseAmounts,
+  sumSplitAmounts,
   toExpenseArray,
+  toExpenseMemberIds,
+  toExpenseSplits,
 } from './expenses.js';
 import { initShell } from './shell.js';
 
@@ -39,6 +44,8 @@ const MAX_EXPENSE_TITLE_LENGTH = 200;
 const MAX_EXPENSE_DESCRIPTION_LENGTH = 1000;
 const LIST_HASH = '#/groups';
 const TOAST_DURATION_MS = 5000;
+const EXPENSE_ROUTE_PATTERN =
+  /^#\/groups\/([^/]+)\/expenses\/([^/]+)\/?$/;
 
 /**
  * The expenses endpoint is part of the backend group API, but an older
@@ -82,6 +89,16 @@ const MESSAGES = {
   expenseUserUnknown:
     'شناسهٔ کاربر جاری پیدا نشد. لطفاً خارج شوید و دوباره وارد شوید.',
   expensePreviewHint: 'برای دیدن تقسیم، مبلغ و حداقل یک عضو را مشخص کنید.',
+  expenseDetailDefaultTitle: 'هزینه',
+  expenseNotFound: 'هزینه پیدا نشد',
+  expenseNotFoundHint: 'این هزینه وجود ندارد یا حذف شده است.',
+  expenseDetailLoadFailed: 'جزئیات هزینه بارگذاری نشد',
+  expenseDetailForbiddenHint:
+    'برای دیدن جزئیات این هزینه باید عضو گروه باشید. از میزبان بخواهید لینک دعوت را برایتان بفرستد.',
+  expenseDetailNoSplits:
+    'جزئیات تقسیم در این نسخه از API در دسترس نیست؛ فقط خلاصهٔ هزینه نمایش داده می‌شود.',
+  expenseDetailSumMismatch: 'جمع سهم‌ها با مبلغ کل برابر نیست.',
+  expenseDetailSplitsFallback: 'تقسیم از روی اعضای انتخاب‌شده محاسبه شده است.',
 };
 
 const refs = {};
@@ -95,6 +112,13 @@ const state = {
   detailMembers: [],
   detailRequestId: 0,
   expensesRequestId: 0,
+  expenses: [],
+  expenseDetail: null,
+  expenseDetailKey: '',
+  expenseDetailGroupId: '',
+  expenseDetailId: '',
+  expenseDetailPartial: false,
+  expenseDetailRequestId: 0,
   currentUserId: null,
   joinFromRoute: false,
   redirecting: false,
@@ -176,6 +200,55 @@ function initGroups() {
   refs.expenseFormError = document.querySelector('[data-expense-error]');
   refs.expenseSubmit = document.querySelector('[data-expense-submit]');
 
+  refs.expenseDetailDialog = document.querySelector(
+    '[data-expense-detail-dialog]',
+  );
+  refs.expenseDetailTitle = document.querySelector(
+    '[data-expense-detail-title]',
+  );
+  refs.expenseDetailLoading = document.querySelector(
+    '[data-expense-detail-loading]',
+  );
+  refs.expenseDetailError = document.querySelector(
+    '[data-expense-detail-error]',
+  );
+  refs.expenseDetailErrorTitle = document.querySelector(
+    '[data-expense-detail-error-title]',
+  );
+  refs.expenseDetailErrorMessage = document.querySelector(
+    '[data-expense-detail-error-message]',
+  );
+  refs.expenseDetailRetry = document.querySelector(
+    '[data-expense-detail-retry]',
+  );
+  refs.expenseDetailContent = document.querySelector(
+    '[data-expense-detail-content]',
+  );
+  refs.expenseDetailAmount = document.querySelector(
+    '[data-expense-detail-amount]',
+  );
+  refs.expenseDetailPayer = document.querySelector(
+    '[data-expense-detail-payer]',
+  );
+  refs.expenseDetailDate = document.querySelector(
+    '[data-expense-detail-date]',
+  );
+  refs.expenseDetailDescriptionField = document.querySelector(
+    '[data-expense-detail-description-field]',
+  );
+  refs.expenseDetailDescription = document.querySelector(
+    '[data-expense-detail-description]',
+  );
+  refs.expenseDetailSplits = document.querySelector(
+    '[data-expense-detail-splits]',
+  );
+  refs.expenseDetailSplitsCount = document.querySelector(
+    '[data-expense-detail-splits-count]',
+  );
+  refs.expenseDetailSplitsNote = document.querySelector(
+    '[data-expense-detail-splits-note]',
+  );
+
   refs.toast = document.querySelector('[data-toast]');
 
   if (!refs.listView || !refs.detailView || !refs.groupList) return;
@@ -203,6 +276,11 @@ function bindEvents() {
   document
     .querySelectorAll('[data-close-expense]')
     .forEach((button) => button.addEventListener('click', closeExpenseDialog));
+  document
+    .querySelectorAll('[data-close-expense-detail]')
+    .forEach((button) =>
+      button.addEventListener('click', closeExpenseDetailDialog),
+    );
 
   refs.openExpense?.addEventListener('click', openExpenseDialog);
 
@@ -213,6 +291,11 @@ function bindEvents() {
   refs.expensesRetry?.addEventListener('click', () => {
     if (state.detailId) loadExpenses(state.detailId);
   });
+  refs.expenseDetailRetry?.addEventListener('click', () => {
+    if (state.expenseDetailGroupId && state.expenseDetailId) {
+      loadExpenseDetail(state.expenseDetailGroupId, state.expenseDetailId);
+    }
+  });
   refs.invite?.addEventListener('click', onInviteClick);
 
   refs.createForm?.addEventListener('submit', onCreateSubmit);
@@ -220,6 +303,10 @@ function bindEvents() {
   refs.expenseForm?.addEventListener('submit', onExpenseSubmit);
   refs.joinDialog?.addEventListener('close', onJoinDialogClosed);
   refs.expenseDialog?.addEventListener('close', resetExpenseErrors);
+  refs.expenseDetailDialog?.addEventListener(
+    'close',
+    onExpenseDetailDialogClosed,
+  );
 
   refs.createName?.addEventListener('input', () => {
     if (refs.createName.getAttribute('aria-invalid') === 'true') {
@@ -288,6 +375,17 @@ function route() {
     return;
   }
 
+  if (parsed.name === 'expense') {
+    // The group page stays underneath the detail dialog, so closing the dialog
+    // only has to swap the hash back to the group route.
+    hideDialog(refs.createDialog);
+    hideDialog(refs.joinDialog);
+    hideDialog(refs.expenseDialog);
+    showDetailView(parsed.groupId);
+    openExpenseDetail(parsed.groupId, parsed.expenseId);
+    return;
+  }
+
   closeDialogs();
   showListView();
   ensureGroupsLoaded();
@@ -303,6 +401,15 @@ function parseRoute() {
   const joinMatch = /^#\/join\/([^/]+)\/?$/.exec(hash);
   if (joinMatch) {
     return { name: 'join', code: safeDecode(joinMatch[1]).trim() };
+  }
+
+  const expenseMatch = EXPENSE_ROUTE_PATTERN.exec(hash);
+  if (expenseMatch) {
+    return {
+      name: 'expense',
+      groupId: safeDecode(expenseMatch[1]).trim(),
+      expenseId: safeDecode(expenseMatch[2]).trim(),
+    };
   }
 
   const detailMatch = /^#\/groups\/([^/]+)\/?$/.exec(hash);
@@ -343,6 +450,13 @@ function showListView() {
 }
 
 function showDetailView(id) {
+  const alreadyLoaded =
+    Boolean(id) &&
+    state.detailId === id &&
+    Boolean(state.detailGroup) &&
+    Boolean(refs.detailContent) &&
+    !refs.detailContent.hidden;
+
   refs.listView.hidden = true;
   refs.detailView.hidden = false;
   state.detailId = id;
@@ -352,7 +466,13 @@ function showDetailView(id) {
     return;
   }
 
-  loadDetail(id);
+  // Returning from an expense detail must leave the group page — and its
+  // expense list — exactly as it was.
+  if (!alreadyLoaded) {
+    loadDetail(id);
+  } else if (state.detailGroup) {
+    document.title = `${state.detailGroup.name || 'گروه بدون نام'} · دنگی`;
+  }
 }
 
 function ensureGroupsLoaded() {
@@ -529,6 +649,14 @@ function renderDetail(group) {
       : 'شما تنها عضو این گروه هستید. برای دعوت دوستان از دکمهٔ «دعوت دوستان» استفاده کنید.';
 
   document.title = `${name} · دنگی`;
+
+  // The expense detail dialog may have rendered before the member list arrived
+  // (deep links fetch both in parallel); re-render it with real names now.
+  if (state.expenseDetail && refs.expenseDetailDialog?.open) {
+    renderExpenseDetail(state.expenseDetail, {
+      partial: state.expenseDetailPartial,
+    });
+  }
 }
 
 function getMembers(group) {
@@ -628,6 +756,7 @@ function loadExpenses(groupId) {
   const requestId = ++state.expensesRequestId;
   setExpensesState('loading');
   resetExpenseSummary();
+  state.expenses = [];
 
   listGroupExpenses(groupId)
     .then((data) => {
@@ -643,6 +772,7 @@ function loadExpenses(groupId) {
       if (handleUnauthorized(error)) return;
 
       if (isExpensesUnavailable(error)) {
+        state.expenses = [];
         renderExpenses([]);
         setExpensesState('empty');
         return;
@@ -657,12 +787,22 @@ function loadExpenses(groupId) {
 
 function renderExpenses(expenses) {
   const items = toExpenseArray(expenses);
+  state.expenses = items;
 
   renderExpenseList(refs.expenseList, items, {
     payerLabel: (expense) => payerLabelFor(expense?.payerId),
+    expenseHref: (expense) => expenseHrefFor(expense),
   });
 
   updateExpenseSummary(items);
+}
+
+function expenseHrefFor(expense) {
+  const expenseId = expenseIdOf(expense);
+  if (!expenseId || !state.detailId) return '';
+  return `groups.html#/groups/${encodeURIComponent(
+    state.detailId,
+  )}/expenses/${encodeURIComponent(expenseId)}`;
 }
 
 function payerLabelFor(payerId) {
@@ -876,6 +1016,279 @@ function isExpensesUnavailable(error) {
   );
 }
 
+/**
+ * Open (or refresh) the expense detail dialog for `#/groups/{id}/expenses/{id}`.
+ *
+ * The dialog is driven by the hash route, so it deep links from a shared URL
+ * and the browser back button returns to the group page.
+ */
+function openExpenseDetail(groupId, expenseId) {
+  if (!refs.expenseDetailDialog || !groupId || !expenseId) return;
+
+  const key = `${groupId}::${expenseId}`;
+  if (state.expenseDetailKey === key && refs.expenseDetailDialog.open) return;
+
+  state.expenseDetailGroupId = groupId;
+  state.expenseDetailId = expenseId;
+  state.expenseDetailKey = key;
+  refs.expenseDetailTitle.textContent = MESSAGES.expenseDetailDefaultTitle;
+  setExpenseDetailState('loading');
+  showDialog(refs.expenseDetailDialog);
+  loadExpenseDetail(groupId, expenseId);
+}
+
+function loadExpenseDetail(groupId, expenseId) {
+  const requestId = ++state.expenseDetailRequestId;
+  state.expenseDetailGroupId = groupId;
+  state.expenseDetailId = expenseId;
+  state.expenseDetailKey = `${groupId}::${expenseId}`;
+  state.expenseDetail = null;
+  state.expenseDetailPartial = false;
+  refs.expenseDetailTitle.textContent = MESSAGES.expenseDetailDefaultTitle;
+  setExpenseDetailState('loading');
+
+  getGroupExpense(groupId, expenseId)
+    .then((data) => {
+      if (requestId !== state.expenseDetailRequestId) return;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new ApiError(MESSAGES.expenseNotFound, { status: 404 });
+      }
+
+      state.expenseDetail = data;
+      renderExpenseDetail(data);
+      setExpenseDetailState('content');
+    })
+    .catch((error) => {
+      if (requestId !== state.expenseDetailRequestId) return;
+      if (handleUnauthorized(error)) return;
+
+      // A deployment may expose the expense list without the detail endpoint
+      // yet (or an expense row may point at a just-deleted expense). If the
+      // expense is still in the loaded list, show its lean summary instead of a
+      // misleading "not found" view.
+      const listed = findListedExpense(expenseId);
+      if (
+        listed &&
+        error instanceof ApiError &&
+        EXPENSES_UNAVAILABLE_STATUSES.has(error.status)
+      ) {
+        state.expenseDetail = listed;
+        state.expenseDetailPartial = true;
+        renderExpenseDetail(listed, { partial: true });
+        setExpenseDetailState('content');
+        return;
+      }
+
+      renderExpenseDetailError(error);
+      setExpenseDetailState('error');
+    });
+}
+
+function setExpenseDetailState(mode) {
+  if (refs.expenseDetailLoading) {
+    refs.expenseDetailLoading.hidden = mode !== 'loading';
+  }
+  if (refs.expenseDetailError) {
+    refs.expenseDetailError.hidden = mode !== 'error';
+  }
+  if (refs.expenseDetailContent) {
+    refs.expenseDetailContent.hidden = mode !== 'content';
+  }
+}
+
+function renderExpenseDetail(expense, { partial = false } = {}) {
+  const title =
+    typeof expense?.title === 'string' && expense.title.trim()
+      ? expense.title.trim()
+      : MESSAGES.expenseDetailDefaultTitle;
+  refs.expenseDetailTitle.textContent = title;
+  document.title = `${title} · دنگی`;
+
+  refs.expenseDetailAmount.textContent = formatExpenseAmount(expense?.amount);
+  refs.expenseDetailDate.textContent = formatDate(expense?.createdAt);
+
+  const payerId =
+    typeof expense?.payerId === 'string' ? expense.payerId.trim() : '';
+  refs.expenseDetailPayer.textContent = payerId
+    ? payerLabelFor(payerId)
+    : '—';
+
+  const description =
+    typeof expense?.description === 'string' ? expense.description.trim() : '';
+  if (refs.expenseDetailDescription) {
+    refs.expenseDetailDescription.textContent = description;
+  }
+  if (refs.expenseDetailDescriptionField) {
+    refs.expenseDetailDescriptionField.hidden = !description;
+  }
+
+  let splits = toExpenseSplits(expense);
+  let derived = false;
+  if (splits.length === 0) {
+    // The create-expense response and lean list rows carry the included member
+    // ids without the split rows; the backend splits equally, so the same
+    // helper the form previews with can reconstruct the exact shares.
+    const computed = calculateEqualSplit(
+      expense?.amount,
+      toExpenseMemberIds(expense),
+    );
+    if (computed) {
+      splits = computed.map((entry) => ({
+        memberId: entry.memberId,
+        amount: entry.share,
+      }));
+      derived = true;
+    }
+  }
+
+  if (refs.expenseDetailSplits) {
+    refs.expenseDetailSplits.replaceChildren(
+      ...splits.map((split) => createSplitRow(split, payerId)),
+    );
+  }
+  if (refs.expenseDetailSplitsCount) {
+    refs.expenseDetailSplitsCount.textContent =
+      splits.length > 0 ? `${FA_NUMBER.format(splits.length)} نفر` : '';
+  }
+  if (refs.expenseDetailSplitsNote) {
+    const notes = [];
+    const total = numberOrNull(expense?.amount);
+    const splitTotal = sumSplitAmounts(splits);
+
+    if (partial) {
+      notes.push(MESSAGES.expenseDetailNoSplits);
+    } else if (derived) {
+      notes.push(MESSAGES.expenseDetailSplitsFallback);
+    } else if (
+      total !== null &&
+      splitTotal !== null &&
+      splitTotal !== total
+    ) {
+      notes.push(MESSAGES.expenseDetailSumMismatch);
+    }
+
+    refs.expenseDetailSplitsNote.textContent = notes.join(' ');
+    refs.expenseDetailSplitsNote.hidden = notes.length === 0;
+  }
+}
+
+function createSplitRow(split, payerId) {
+  const item = document.createElement('li');
+  item.className = 'split-row';
+  item.dataset.memberId = split.memberId;
+
+  const entry = findMemberEntry(split.memberId);
+  const label = payerLabelFor(split.memberId) || 'عضو';
+
+  const avatar = document.createElement('span');
+  avatar.className = 'avatar avatar-sm';
+  avatar.setAttribute('aria-hidden', 'true');
+  avatar.textContent = entry
+    ? memberInitials(entry.member, entry.index)
+    : initialsFor(label) || 'ع';
+
+  const name = document.createElement('span');
+  name.className = 'split-row-name';
+  name.textContent = label;
+
+  item.append(avatar, name);
+
+  if (payerId && split.memberId === payerId) {
+    const badge = document.createElement('span');
+    badge.className = 'split-row-badge';
+    badge.textContent = 'پرداخت‌کننده';
+    item.append(badge);
+  }
+
+  const amount = document.createElement('span');
+  amount.className = 'split-row-amount';
+  amount.textContent = formatExpenseAmount(split.amount);
+  item.append(amount);
+
+  return item;
+}
+
+function renderExpenseDetailError(error) {
+  const status = error instanceof ApiError ? error.status : 0;
+
+  if (refs.expenseDetailRetry) refs.expenseDetailRetry.hidden = false;
+
+  if (status === 403) {
+    refs.expenseDetailErrorTitle.textContent = MESSAGES.notAMember;
+    refs.expenseDetailErrorMessage.textContent =
+      MESSAGES.expenseDetailForbiddenHint;
+    if (refs.expenseDetailRetry) refs.expenseDetailRetry.hidden = true;
+    return;
+  }
+
+  if (status === 404) {
+    refs.expenseDetailErrorTitle.textContent = MESSAGES.expenseNotFound;
+    refs.expenseDetailErrorMessage.textContent = MESSAGES.expenseNotFoundHint;
+    if (refs.expenseDetailRetry) refs.expenseDetailRetry.hidden = true;
+    return;
+  }
+
+  refs.expenseDetailErrorTitle.textContent = MESSAGES.expenseDetailLoadFailed;
+
+  if (status >= 500) {
+    refs.expenseDetailErrorMessage.textContent = MESSAGES.serverError;
+    return;
+  }
+
+  refs.expenseDetailErrorMessage.textContent =
+    error instanceof Error && error.message
+      ? error.message
+      : MESSAGES.expenseDetailLoadFailed;
+}
+
+function findListedExpense(expenseId) {
+  const id = String(expenseId ?? '').trim();
+  if (!id) return null;
+
+  return (
+    state.expenses.find((expense) => expenseIdOf(expense) === id) || null
+  );
+}
+
+function findMemberEntry(memberId) {
+  const id = String(memberId ?? '');
+  const index = state.detailMembers.findIndex(
+    (member) => String(member.id) === id,
+  );
+
+  return index >= 0 ? { member: state.detailMembers[index], index } : null;
+}
+
+function closeExpenseDetailDialog() {
+  hideDialog(refs.expenseDetailDialog);
+}
+
+function onExpenseDetailDialogClosed() {
+  state.expenseDetail = null;
+  state.expenseDetailPartial = false;
+  state.expenseDetailKey = '';
+  state.expenseDetailRequestId += 1;
+
+  if (EXPENSE_ROUTE_PATTERN.test(window.location.hash)) {
+    const hash = state.detailId
+      ? `#/groups/${encodeURIComponent(state.detailId)}`
+      : LIST_HASH;
+    replaceRoute(hash);
+    return;
+  }
+
+  if (state.detailId && state.detailGroup) {
+    document.title = `${state.detailGroup.name || 'گروه بدون نام'} · دنگی`;
+  }
+}
+
+function numberOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 function showToast(message, tone = 'info') {
   if (!refs.toast) return;
 
@@ -937,6 +1350,7 @@ function closeDialogs() {
   hideDialog(refs.createDialog);
   hideDialog(refs.joinDialog);
   hideDialog(refs.expenseDialog);
+  hideDialog(refs.expenseDetailDialog);
 }
 
 function showDialog(dialog) {

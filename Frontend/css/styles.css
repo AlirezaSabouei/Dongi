@@ -1307,6 +1307,146 @@ h1[tabindex="-1"]:focus {
   white-space: nowrap;
 }
 
+/* --------------------------------------------------------------------------
+   Expense detail dialog
+   -------------------------------------------------------------------------- */
+
+.expense-item-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: inherit;
+}
+
+.expense-item-link:hover .expense-title,
+.expense-item-link:focus-visible .expense-title {
+  text-decoration: underline;
+}
+
+.expense-item-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.expense-detail {
+  display: grid;
+  gap: 1rem;
+}
+
+.expense-detail-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+}
+
+.expense-detail-total-label {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.expense-detail-total-value {
+  color: var(--brand);
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.detail-field {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.detail-field dt {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.detail-field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.detail-field[hidden] {
+  display: none;
+}
+
+.expense-detail-splits {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.expense-detail-splits h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.expense-detail-error-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.split-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.split-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.split-row-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.split-row-badge {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.split-row-amount {
+  flex: none;
+  margin-inline-start: auto;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Keep the page behind a modal from scrolling where :has is supported. */
 body:has(dialog[open]) {
   overflow: hidden;

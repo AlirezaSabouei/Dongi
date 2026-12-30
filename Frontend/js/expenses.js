@@ -33,19 +33,23 @@ export function renderExpenseList(container, expenses, options = {}) {
 /**
  * Build one `<li class="expense-item">` for an expense.
  *
+ * When `options.expenseHref` resolves to a URL the row content is wrapped in an
+ * anchor, so an expense can be opened (and deep linked) with a plain link.
+ *
  * @param {object} expense
  * @param {object} [options]
  * @param {(expense: object) => string} [options.payerLabel] Resolve a payer
  *   display label (for example the member's name or "شما").
  * @param {(expense: object) => string} [options.dateLabel] Override the date.
+ * @param {(expense: object) => string} [options.expenseHref] Detail URL.
  */
 export function createExpenseItem(expense, options = {}) {
   const item = document.createElement('li');
   item.className = 'expense-item';
 
-  const id = expense?.id;
-  if (id !== undefined && id !== null && String(id)) {
-    item.dataset.expenseId = String(id);
+  const id = expenseIdOf(expense);
+  if (id) {
+    item.dataset.expenseId = id;
   }
 
   const titleText = textOr(expense?.title, DEFAULT_TITLE);
@@ -92,7 +96,23 @@ export function createExpenseItem(expense, options = {}) {
     amountElement.append(unit);
   }
 
-  item.append(avatar, text, amountElement);
+  const href = resolveExpenseHref(expense, options);
+  if (href) {
+    const link = document.createElement('a');
+    link.className = 'expense-item-link';
+    link.href = href;
+    link.setAttribute(
+      'aria-label',
+      amount === null
+        ? `${titleText}، جزئیات هزینه`
+        : `${titleText}، ${formatExpenseAmount(amount)}، جزئیات هزینه`,
+    );
+    link.append(avatar, text, amountElement);
+    item.append(link);
+  } else {
+    item.append(avatar, text, amountElement);
+  }
+
   return item;
 }
 
@@ -224,6 +244,110 @@ export function toExpenseArray(data) {
   if (Array.isArray(data?.expenses)) return data.expenses;
   if (Array.isArray(data?.items)) return data.items;
   return [];
+}
+
+/**
+ * Read an expense id, tolerating Mongo's `_id` spelling.
+ * @param {unknown} expense
+ * @returns {string} Empty string when the expense has no id.
+ */
+export function expenseIdOf(expense) {
+  const raw = expense?.id ?? expense?._id;
+  return raw === undefined || raw === null ? '' : String(raw).trim();
+}
+
+/**
+ * Normalize the split rows of an expense-detail payload.
+ *
+ * The API (issue #10) stores `splits: [{ userId, amount }]`; older or partial
+ * deployments may use `memberId`/`share`. Unknown shapes are skipped so one odd
+ * row cannot break the whole detail view.
+ *
+ * @param {unknown} expense
+ * @returns {Array<{ memberId: string, amount: number }>}
+ */
+export function toExpenseSplits(expense) {
+  const source = [expense?.splits, expense?.shares, expense?.split].find(
+    (value) => Array.isArray(value),
+  );
+  if (!source) return [];
+
+  const rows = [];
+  for (const entry of source) {
+    const rawId =
+      typeof entry === 'string'
+        ? ''
+        : entry?.memberId ?? entry?.userId ?? entry?.id;
+    const memberId =
+      typeof rawId === 'string' ? rawId.trim() : String(rawId ?? '').trim();
+    const amount = toAmount(
+      typeof entry === 'number'
+        ? entry
+        : entry?.amount ?? entry?.share ?? entry?.value,
+    );
+
+    if (!memberId || amount === null) continue;
+    rows.push({ memberId, amount });
+  }
+
+  return rows;
+}
+
+/**
+ * Normalize the member ids an expense was split across.
+ *
+ * The backend contract calls the field `includedMemberIds`; the add-expense form
+ * posts `memberIds`. Accept both so a detail payload from either version works.
+ *
+ * @param {unknown} expense
+ * @returns {string[]} Sorted, de-duplicated ids (the backend's split order).
+ */
+export function toExpenseMemberIds(expense) {
+  const source = [
+    expense?.memberIds,
+    expense?.includedMemberIds,
+    expense?.participantIds,
+  ].find((value) => Array.isArray(value));
+
+  return normalizeMemberIds(source);
+}
+
+/**
+ * Sum split amounts. Invalid entries are ignored.
+ * @param {unknown} splits
+ * @returns {number | null} `null` when there are no readable shares.
+ */
+export function sumSplitAmounts(splits) {
+  if (!Array.isArray(splits)) return null;
+
+  let total = 0;
+  let found = false;
+  for (const split of splits) {
+    const amount = toAmount(split?.amount);
+    if (amount === null) continue;
+    total += amount;
+    found = true;
+  }
+
+  return found ? total : null;
+}
+
+function resolveExpenseHref(expense, options) {
+  const candidate = options?.expenseHref;
+  const value =
+    typeof candidate === 'function'
+      ? safeCall(() => candidate(expense))
+      : candidate;
+
+  return typeof value === 'string' && value.trim() ? value.trim() : '';
+}
+
+function safeCall(fn) {
+  try {
+    return fn();
+  } catch {
+    return '';
+  }
 }
 
 function resolvePayerLabel(expense, options) {
