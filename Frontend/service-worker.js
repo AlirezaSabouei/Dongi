@@ -13,7 +13,7 @@
  * the new files; pages and app modules are served from this cache.
  */
 
-const CACHE_VERSION = 'v11';
+const CACHE_VERSION = 'v12';
 const SHELL_CACHE = `dongi-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `dongi-runtime-${CACHE_VERSION}`;
 
@@ -38,6 +38,7 @@ const SHELL_ASSETS = [
   './js/auth.js',
   './js/toast.js',
   './js/pwa.js',
+  './js/offline.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

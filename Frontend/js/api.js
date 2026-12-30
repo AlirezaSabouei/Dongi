@@ -14,6 +14,8 @@ import { showToast } from './toast.js';
 const DEFAULT_API_BASE_URL = 'http://192.168.1.8:8082';
 const DEFAULT_TIMEOUT_MS = 8000;
 const FA_NUMBER = new Intl.NumberFormat('fa-IR');
+const OFFLINE_MESSAGE =
+  'شما آفلاین هستید؛ برای انجام این درخواست به اتصال اینترنت نیاز است.';
 
 /** Centralized Persian messages for the statuses the UI handles generically. */
 const API_ERROR_MESSAGES = {
@@ -208,6 +210,12 @@ async function performRequest(path, options = {}) {
   }
 
   try {
+    // `navigator.onLine === false` lets us fail fast with a clear offline
+    // message instead of waiting for the request timeout.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new ApiError(OFFLINE_MESSAGE, { url: url.toString() });
+    }
+
     const response = await fetch(url, {
       method,
       headers: requestHeaders,
@@ -244,6 +252,11 @@ async function performRequest(path, options = {}) {
         );
       } else if (error && error.name === 'AbortError') {
         apiError = new ApiError('درخواست لغو شد.', {
+          url: url.toString(),
+          cause: error,
+        });
+      } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        apiError = new ApiError(OFFLINE_MESSAGE, {
           url: url.toString(),
           cause: error,
         });

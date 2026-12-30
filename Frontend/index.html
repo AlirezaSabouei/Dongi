@@ -21,6 +21,16 @@
   </head>
 
   <body>
+    <div
+      class="offline-banner"
+      data-offline-banner
+      role="status"
+      aria-live="polite"
+      hidden
+    >
+      شما آفلاین هستید؛ برای ثبت تغییرات و همگام‌سازی به اتصال اینترنت نیاز دارید.
+    </div>
+
     <main id="app" class="app-main" tabindex="-1">
       <section class="view" aria-labelledby="gate-title">
         <div class="card error-card">
@@ -40,5 +50,6 @@
         دنگی برای کار کردن به جاوااسکریپت نیاز دارد. از پیوندهای بالا استفاده کنید.
       </p>
     </noscript>
+    <script src="js/offline.js"></script>
   </body>
 </html>
