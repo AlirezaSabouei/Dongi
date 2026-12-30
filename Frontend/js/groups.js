@@ -17,12 +17,13 @@ import {
   createGroupExpense,
   getGroup,
   getGroupExpense,
+  getApiErrorMessage,
   getGroupInvite,
   joinGroup,
   listGroupExpenses,
   listGroups,
 } from './api.js';
-import { clearAuthToken, getAuthUserId } from './auth.js';
+import { getAuthUserId } from './auth.js';
 import {
   calculateEqualSplit,
   expenseIdOf,
@@ -37,13 +38,13 @@ import {
   toExpenseSplits,
 } from './expenses.js';
 import { initShell } from './shell.js';
+import { showToast } from './toast.js';
 
 const FA_NUMBER = new Intl.NumberFormat('fa-IR');
 const MAX_GROUP_NAME_LENGTH = 100;
 const MAX_EXPENSE_TITLE_LENGTH = 200;
 const MAX_EXPENSE_DESCRIPTION_LENGTH = 1000;
 const LIST_HASH = '#/groups';
-const TOAST_DURATION_MS = 5000;
 const EXPENSE_ROUTE_PATTERN =
   /^#\/groups\/([^/]+)\/expenses\/([^/]+)\/?$/;
 
@@ -121,12 +122,9 @@ const state = {
   expenseDetailRequestId: 0,
   currentUserId: null,
   joinFromRoute: false,
-  redirecting: false,
   expenseMembers: [],
   expensePayerId: '',
 };
-
-let toastTimer = 0;
 
 initShell();
 initGroups();
@@ -248,8 +246,6 @@ function initGroups() {
   refs.expenseDetailSplitsNote = document.querySelector(
     '[data-expense-detail-splits-note]',
   );
-
-  refs.toast = document.querySelector('[data-toast]');
 
   if (!refs.listView || !refs.detailView || !refs.groupList) return;
 
@@ -486,6 +482,7 @@ function loadGroups({ force = false } = {}) {
 
   const requestId = ++state.listRequestId;
   state.groupsLoading = true;
+  if (refs.retry) refs.retry.disabled = true;
   setGroupsStatus('');
 
   if (!state.groupsLoaded) {
@@ -512,6 +509,7 @@ function loadGroups({ force = false } = {}) {
     .finally(() => {
       if (requestId === state.listRequestId) {
         state.groupsLoading = false;
+        if (refs.retry) refs.retry.disabled = false;
       }
     });
 }
@@ -589,6 +587,7 @@ function loadDetail(id) {
   state.currentUserId = getAuthUserId();
   state.expensesRequestId += 1;
 
+  if (refs.detailRetry) refs.detailRetry.disabled = true;
   refs.detailLoading.hidden = false;
   refs.detailError.hidden = true;
   refs.detailContent.hidden = true;
@@ -621,6 +620,11 @@ function loadDetail(id) {
       refs.detailLoading.hidden = true;
       refs.detailError.hidden = false;
       refs.detailContent.hidden = true;
+    })
+    .finally(() => {
+      if (requestId === state.detailRequestId && refs.detailRetry) {
+        refs.detailRetry.disabled = false;
+      }
     });
 }
 
@@ -754,6 +758,7 @@ function loadExpenses(groupId) {
   if (!groupId || groupId !== state.detailId) return;
 
   const requestId = ++state.expensesRequestId;
+  if (refs.expensesRetry) refs.expensesRetry.disabled = true;
   setExpensesState('loading');
   resetExpenseSummary();
   state.expenses = [];
@@ -781,6 +786,11 @@ function loadExpenses(groupId) {
       setExpensesState('error');
       if (refs.expensesErrorMessage) {
         refs.expensesErrorMessage.textContent = expensesErrorMessage(error);
+      }
+    })
+    .finally(() => {
+      if (requestId === state.expensesRequestId && refs.expensesRetry) {
+        refs.expensesRetry.disabled = false;
       }
     });
 }
@@ -893,7 +903,7 @@ async function onInviteClick() {
   setBusy(refs.invite, true, 'در حال آماده‌سازی…', 'دعوت دوستان');
 
   try {
-    const invite = await getGroupInvite(state.detailId);
+    const invite = await getGroupInvite(state.detailId, { silent: true });
     const url = resolveInviteUrl(invite);
 
     if (!url) {
@@ -992,22 +1002,15 @@ async function copyText(text) {
 
 function inviteErrorMessage(error) {
   if (error instanceof ApiError) {
-    if (error.status === 0) return error.message;
     if (error.status === 403) return MESSAGES.inviteNotMember;
     if (error.status === 404) return MESSAGES.inviteGroupGone;
-    if (error.status >= 500) return MESSAGES.serverError;
   }
 
-  return MESSAGES.inviteFailed;
+  return getApiErrorMessage(error, MESSAGES.inviteFailed);
 }
 
 function expensesErrorMessage(error) {
-  if (error instanceof ApiError) {
-    if (error.status === 0) return error.message;
-    if (error.status >= 500) return MESSAGES.serverError;
-  }
-
-  return MESSAGES.expensesLoadFailed;
+  return getApiErrorMessage(error, MESSAGES.expensesLoadFailed);
 }
 
 function isExpensesUnavailable(error) {
@@ -1044,6 +1047,7 @@ function loadExpenseDetail(groupId, expenseId) {
   state.expenseDetailKey = `${groupId}::${expenseId}`;
   state.expenseDetail = null;
   state.expenseDetailPartial = false;
+  if (refs.expenseDetailRetry) refs.expenseDetailRetry.disabled = true;
   refs.expenseDetailTitle.textContent = MESSAGES.expenseDetailDefaultTitle;
   setExpenseDetailState('loading');
 
@@ -1081,6 +1085,11 @@ function loadExpenseDetail(groupId, expenseId) {
 
       renderExpenseDetailError(error);
       setExpenseDetailState('error');
+    })
+    .finally(() => {
+      if (requestId === state.expenseDetailRequestId && refs.expenseDetailRetry) {
+        refs.expenseDetailRetry.disabled = false;
+      }
     });
 }
 
@@ -1287,19 +1296,6 @@ function numberOrNull(value) {
 
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
-}
-
-function showToast(message, tone = 'info') {
-  if (!refs.toast) return;
-
-  refs.toast.textContent = message;
-  refs.toast.dataset.tone = tone;
-  refs.toast.hidden = false;
-
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    refs.toast.hidden = true;
-  }, TOAST_DURATION_MS);
 }
 
 function openCreateDialog() {
@@ -1751,7 +1747,6 @@ function setFormError(message) {
 
 function expenseSubmitErrorMessage(error) {
   if (error instanceof ApiError) {
-    if (error.status === 0) return error.message;
     if (error.status === 400) {
       return error.message || MESSAGES.expenseAmountInvalid;
     }
@@ -1759,27 +1754,15 @@ function expenseSubmitErrorMessage(error) {
     if (error.status === 404) {
       return `${MESSAGES.groupNotFound}. ${MESSAGES.groupNotFoundHint}`;
     }
-    if (error.status >= 500) return MESSAGES.serverError;
   }
 
-  return error instanceof Error && error.message
-    ? error.message
-    : MESSAGES.expenseCreateFailed;
+  return getApiErrorMessage(error, MESSAGES.expenseCreateFailed);
 }
 
 function handleUnauthorized(error) {
-  if (!(error instanceof ApiError) || error.status !== 401) return false;
-  if (state.redirecting) return true;
-
-  state.redirecting = true;
-  clearAuthToken();
-
-  const hash = window.location.hash.startsWith('#/')
-    ? window.location.hash
-    : LIST_HASH;
-  const next = `groups.html${hash}`;
-  window.location.replace(`login.html?next=${encodeURIComponent(next)}`);
-  return true;
+  // api.js has already cleared the token and started the redirect; page
+  // handlers only need to stop before rendering a misleading error state.
+  return error instanceof ApiError && error.status === 401;
 }
 
 function actionErrorMessage(error, action) {
@@ -1787,7 +1770,6 @@ function actionErrorMessage(error, action) {
     action === 'create' ? MESSAGES.createFailed : MESSAGES.joinFailed;
 
   if (error instanceof ApiError) {
-    if (error.status === 0) return error.message;
     if (error.status === 404 && action === 'join') return MESSAGES.invalidInvite;
     if (error.status === 400) {
       return action === 'create'
@@ -1795,21 +1777,13 @@ function actionErrorMessage(error, action) {
         : MESSAGES.invalidInvite;
     }
     if (error.status === 409) return fallback;
-    if (error.status >= 500) return MESSAGES.serverError;
   }
 
-  return error instanceof Error && error.message ? error.message : fallback;
+  return getApiErrorMessage(error, fallback);
 }
 
 function listErrorMessage(error) {
-  if (error instanceof ApiError) {
-    if (error.status === 0) return error.message;
-    if (error.status >= 500) return MESSAGES.serverError;
-  }
-
-  return error instanceof Error && error.message
-    ? error.message
-    : MESSAGES.loadFailed;
+  return getApiErrorMessage(error, MESSAGES.loadFailed);
 }
 
 function setFieldError(input, target, message) {
