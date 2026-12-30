@@ -8,11 +8,26 @@
  * the rest of the UI.
  */
 
-import { getAuthToken } from './auth.js';
+import { clearAuthToken, getAuthToken } from './auth.js';
+import { showToast } from './toast.js';
 
 const DEFAULT_API_BASE_URL = 'http://192.168.1.8:8082';
 const DEFAULT_TIMEOUT_MS = 8000;
 const FA_NUMBER = new Intl.NumberFormat('fa-IR');
+
+/** Centralized Persian messages for the statuses the UI handles generically. */
+const API_ERROR_MESSAGES = {
+  badRequest: 'درخواست نامعتبر است.',
+  unauthorized: 'نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید.',
+  forbidden: 'شما اجازهٔ دسترسی به این بخش را ندارید.',
+  notFound: 'مورد درخواستی پیدا نشد.',
+  conflict: 'این مورد از قبل وجود دارد.',
+  tooManyRequests: 'تلاش‌های بیش از حد؛ کمی بعد دوباره امتحان کنید.',
+  serverError: 'سرور موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید.',
+};
+
+let redirectingToLogin = false;
+const inFlightRequests = new Map();
 
 /** Error thrown for network failures, timeouts, and non-2xx API responses. */
 export class ApiError extends Error {
@@ -23,6 +38,28 @@ export class ApiError extends Error {
     this.payload = payload;
     this.url = url;
   }
+}
+
+/** Map an HTTP status to the shared Persian error message, if any. */
+export function getStatusMessage(status) {
+  if (status === 400) return API_ERROR_MESSAGES.badRequest;
+  if (status === 401) return API_ERROR_MESSAGES.unauthorized;
+  if (status === 403) return API_ERROR_MESSAGES.forbidden;
+  if (status === 404) return API_ERROR_MESSAGES.notFound;
+  if (status === 409) return API_ERROR_MESSAGES.conflict;
+  if (status === 429) return API_ERROR_MESSAGES.tooManyRequests;
+  if (status >= 500) return API_ERROR_MESSAGES.serverError;
+  return '';
+}
+
+/** Resolve a user-facing message for a caught API/network error. */
+export function getApiErrorMessage(error, fallback = '') {
+  if (error instanceof ApiError) {
+    if (error.status === 0 && error.message) return error.message;
+    return getStatusMessage(error.status) || error.message || fallback;
+  }
+
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 /** Resolved API settings, with defaults applied. */
@@ -75,9 +112,53 @@ export function buildUrl(path, query) {
  * @param {Record<string, unknown>} [options.query]
  * @param {AbortSignal} [options.signal]
  * @param {number} [options.timeoutMs]
+ * @param {boolean} [options.dedupe] Set false to bypass duplicate-request coalescing.
+ * @param {boolean} [options.silent] Suppress the automatic error toast.
+ * @param {number[]} [options.silentStatuses] Statuses the caller handles itself.
  * @returns {Promise<any>}
  */
-export async function request(path, options = {}) {
+export function request(path, options = {}) {
+  if (options.dedupe === false) return performRequest(path, options);
+
+  let key = '';
+  try {
+    const method = String(options.method || 'GET').toUpperCase();
+    const url = buildUrl(path, options.query).toString();
+    const body = serializeBodyForDedupe(options.body);
+    key = `${method} ${url} ${body}`;
+  } catch {
+    return performRequest(path, options);
+  }
+
+  const existing = inFlightRequests.get(key);
+  if (existing) return existing;
+
+  const pending = performRequest(path, options);
+  inFlightRequests.set(key, pending);
+  const cleanup = () => {
+    if (inFlightRequests.get(key) === pending) inFlightRequests.delete(key);
+  };
+  pending.then(cleanup, cleanup);
+  return pending;
+}
+
+function serializeBodyForDedupe(body) {
+  if (body === undefined || body === null) return '';
+  if (typeof body === 'string') return body;
+  if (
+    (typeof FormData !== 'undefined' && body instanceof FormData) ||
+    (typeof Blob !== 'undefined' && body instanceof Blob)
+  ) {
+    return '';
+  }
+  try {
+    return JSON.stringify(body);
+  } catch {
+    return '';
+  }
+}
+
+async function performRequest(path, options = {}) {
   const {
     method = 'GET',
     headers,
@@ -85,7 +166,11 @@ export async function request(path, options = {}) {
     query,
     signal,
     timeoutMs,
+    silentStatuses,
   } = options;
+  const silent = new Set(
+    Array.isArray(silentStatuses) ? silentStatuses : [],
+  );
 
   const config = getApiConfig();
   const url = buildUrl(path, query);
@@ -135,40 +220,69 @@ export async function request(path, options = {}) {
     const data = await parseResponse(response);
 
     if (!response.ok) {
-      throw new ApiError(errorMessage(response, data), {
-        status: response.status,
-        payload: data,
-        url: url.toString(),
-      });
+      throw new ApiError(
+        getStatusMessage(response.status) || errorMessage(response, data),
+        {
+          status: response.status,
+          payload: data,
+          url: url.toString(),
+        },
+      );
     }
 
     return data;
   } catch (error) {
-    if (error instanceof ApiError) throw error;
+    let apiError = error;
 
-    if (timedOut) {
-      throw new ApiError(
-        `API دنگی در ${FA_NUMBER.format(
-          Math.round(effectiveTimeout / 1000),
-        )} ثانیه پاسخ نداد.`,
-        { url: url.toString(), cause: error },
-      );
+    if (!(apiError instanceof ApiError)) {
+      if (timedOut) {
+        apiError = new ApiError(
+          `API دنگی در ${FA_NUMBER.format(
+            Math.round(effectiveTimeout / 1000),
+          )} ثانیه پاسخ نداد.`,
+          { url: url.toString(), cause: error },
+        );
+      } else if (error && error.name === 'AbortError') {
+        apiError = new ApiError('درخواست لغو شد.', {
+          url: url.toString(),
+          cause: error,
+        });
+      } else {
+        apiError = new ApiError(
+          `دسترسی به API دنگی در ${config.apiBaseUrl} ممکن نشد. آیا بک‌اند در حال اجراست؟`,
+          { url: url.toString(), cause: error },
+        );
+      }
     }
 
-    if (error && error.name === 'AbortError') {
-      throw new ApiError('درخواست لغو شد.', {
-        url: url.toString(),
-        cause: error,
-      });
+    // Every request failure surfaces as a toast unless the caller explicitly
+    // opts out (or handles that status itself, e.g. login's inline 401).
+    if (
+      options.silent !== true &&
+      apiError.status !== 401 &&
+      !silent.has(apiError.status)
+    ) {
+      showToast(apiError.message, 'error');
     }
 
-    throw new ApiError(
-      `دسترسی به API دنگی در ${config.apiBaseUrl} ممکن نشد. آیا بک‌اند در حال اجراست؟`,
-      { url: url.toString(), cause: error },
-    );
+    throw apiError;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Clear the local session and send an expired session back to login. */
+function redirectToLogin() {
+  if (redirectingToLogin) return;
+  redirectingToLogin = true;
+  clearAuthToken();
+
+  if (typeof window === 'undefined') return;
+  const hash = window.location.hash.startsWith('#/')
+    ? window.location.hash
+    : '#/groups';
+  const next = `groups.html${hash}`;
+  window.location.replace(`login.html?next=${encodeURIComponent(next)}`);
 }
 
 /**
@@ -221,7 +335,12 @@ function authenticatedRequest(path, options = {}) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  return request(path, { ...options, headers });
+  return request(path, { ...options, headers }).catch((error) => {
+    if (error instanceof ApiError && error.status === 401) {
+      redirectToLogin();
+    }
+    throw error;
+  });
 }
 
 /**
@@ -296,7 +415,13 @@ export function getGroupInvite(id, options = {}) {
 export function listGroupExpenses(id, options = {}) {
   return authenticatedRequest(
     `/groups/${encodeURIComponent(id)}/expenses`,
-    { ...options, method: 'GET' },
+    {
+      ...options,
+      method: 'GET',
+      // Older deployments may not expose the endpoint yet; the page falls back
+      // to its empty state for these statuses, so do not toast them.
+      silentStatuses: [404, 405, 501],
+    },
   );
 }
 

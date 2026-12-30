@@ -58,6 +58,10 @@ API is configured at <http://192.168.1.8:8082> (Swagger:
   payer resolved to a member name (or **شما**), date, and each member's share
   with a **پرداخت‌کننده** badge. Closing returns to the group page with the list
   intact; 403 and 404 render distinct messages, and deep links work.
+- Centralized API error handling: `api.js` attaches the bearer token, maps
+  statuses to Persian messages, clears the token and redirects on `401`,
+  coalesces duplicate in-flight requests, and surfaces failures with a shared
+  global toast. Submit buttons stay disabled while requests are in flight.
 - Persian RTL UI, light/dark themes, installable PWA shell, and an offline
   fallback for visited pages.
 
@@ -116,6 +120,7 @@ Bump `CACHE_VERSION` in `service-worker.js` whenever a precached file changes.
     │   ├── not-found.js
     │   ├── api.js
     │   ├── auth.js
+    │   ├── toast.js
     │   ├── config.js
     │   └── pwa.js
     ├── icons/

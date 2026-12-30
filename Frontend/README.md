@@ -5,13 +5,15 @@ app. No framework, no build step: the files in this folder are served as-is.
 
 This is **Epic 1** from
 [issue #5](https://github.com/AlirezaSabouei/Dongi/issues/5), **Epic 2** from
-[issue #8](https://github.com/AlirezaSabouei/Dongi/issues/8), and **Epic 3** from
+[issue #8](https://github.com/AlirezaSabouei/Dongi/issues/8), **Epic 3** from
 [issue #12](https://github.com/AlirezaSabouei/Dongi/issues/12) and
-[issue #13](https://github.com/AlirezaSabouei/Dongi/issues/13) on top of the
-Epic 0 shell from [issue #2](https://github.com/AlirezaSabouei/Dongi/issues/2).
-It provides the shared shell, a multi-page auth flow, the authenticated group
-list with create/join dialogs, group detail routes, an add-expense form, an
-expense detail dialog, and offline support. The ASP.NET Core API lives in
+[issue #13](https://github.com/AlirezaSabouei/Dongi/issues/13), and **Epic 4**
+from [issue #14](https://github.com/AlirezaSabouei/Dongi/issues/14) on top of
+the Epic 0 shell from
+[issue #2](https://github.com/AlirezaSabouei/Dongi/issues/2). It provides the
+shared shell, a multi-page auth flow, the authenticated group list with
+create/join dialogs, group detail routes, an add-expense form, an expense detail
+dialog, shared API error handling with a global toast, and offline support. The ASP.NET Core API lives in
 [`Backend/`](../Backend/README.md).
 
 ## Language and direction
@@ -48,7 +50,8 @@ The interface is Persian (fa) and right-to-left:
 | `js/expenses.js` | Reusable expense rows and links, amount/date formatting, expense totals, split normalization, and the shared equal-split remainder rule |
 | `js/group.js` | Legacy `group.html?id=` redirect |
 | `js/not-found.js` | Chrome for the 404 page |
-| `js/api.js` | `fetch` wrapper with configurable base URL, JSON handling, timeouts, bearer auth, `ApiError` |
+| `js/api.js` | `fetch` wrapper with configurable base URL, JSON handling, timeouts, bearer auth, centralized status messages, duplicate-request coalescing, `ApiError`, and automatic 401 redirect |
+| `js/toast.js` | Shared global toast used for API errors and page notices |
 | `js/auth.js` | JWT storage in `localStorage` and phone/code normalization |
 | `js/config.js` | Runtime API base URL and timeout |
 | `js/pwa.js` | Service-worker registration and "new version" toast |
@@ -212,8 +215,12 @@ remains in `localStorage`.
 
 This guard is a UX convenience, not a security boundary: the API still has to
 authorize every request. Group requests attach the stored JWT as
-`Authorization: Bearer …`; a `401` on any group call clears the token and
-redirects to `login.html`, preserving the current group/join route in `next`.
+`Authorization: Bearer …`. `api.js` handles `401` centrally: it clears the token
+and redirects to `login.html`, preserving the current group/join route in
+`next`. `403`, `404`, and `5xx` responses map to shared Persian messages and
+surface as error toasts; identical concurrent requests are coalesced, and submit
+buttons stay disabled while a request is in flight so a double-click cannot send
+two calls.
 
 ## Groups flow
 
@@ -440,12 +447,24 @@ Expense detail checks (issue #13):
 37. **Network failure** — make the API unreachable and open an expense; the
     dialog shows the API error with **تلاش دوباره**.
 
+Cross-cutting checks (issue #14):
+
+38. **Corrupted token** — replace `dongi.auth.token` with an invalid JWT and
+    open `groups.html`; the API returns `401`, the token is cleared, and the
+    browser redirects to `login.html` with the route preserved.
+39. **Double submit** — double-click **ساختن گروه** (or another submit button)
+    with a slow network; only one matching request appears in Network and the
+    button stays disabled until it finishes.
+40. **Server error toast** — force a `500` from any group endpoint; the shared
+    toast shows the generic Persian "try later" message and the page does not
+    crash. A `403`/`404` shows the corresponding access/not-found message.
+
 Page checks:
 
 - **Manifest** — DevTools → Application → Manifest detects the name, start URL,
   display mode, and both icon sizes without errors.
 - **Service worker** — DevTools → Application → Service Workers shows
-  `service-worker.js` activated; Cache Storage contains `dongi-shell-v10` with
+  `service-worker.js` activated; Cache Storage contains `dongi-shell-v11` with
   the HTML pages and modules.
 - **Offline** — after one visit, switch DevTools → Network → **Offline** and
   reload `groups.html#/groups`; the cached shell still renders (API data is not
@@ -478,6 +497,7 @@ Page checks:
     │   ├── not-found.js
     │   ├── api.js
     │   ├── auth.js
+    │   ├── toast.js
     │   ├── config.js
     │   └── pwa.js
     ├── icons/

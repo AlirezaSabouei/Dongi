@@ -17,6 +17,7 @@ import {
   storeAuthToken,
 } from './auth.js';
 import { initShell } from './shell.js';
+import { showToast } from './toast.js';
 
 const FA_NUMBER = new Intl.NumberFormat('fa-IR');
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -195,7 +196,7 @@ function initLogin() {
     setBusy(phoneSubmit, true, 'در حال ارسال…', 'ارسال کد');
 
     try {
-      await requestLoginCode(phone);
+      await requestLoginCode(phone, { silent: true });
       verifiedPhone = phone;
       if (phoneDisplay) phoneDisplay.textContent = phone;
       setStep('code');
@@ -206,6 +207,7 @@ function initLogin() {
       codeInput.focus();
     } catch (error) {
       const message = loginErrorMessage(error, MESSAGES.generic);
+      showToast(message, 'error');
       if (error instanceof ApiError && error.status === 400) {
         setFieldError(phoneInput, phoneError, message);
       } else {
@@ -234,11 +236,14 @@ function initLogin() {
     setBusy(codeSubmit, true, 'در حال بررسی…', 'تأیید و ورود');
 
     try {
-      const result = await verifyLoginCode(verifiedPhone, code);
+      const result = await verifyLoginCode(verifiedPhone, code, {
+        silent: true,
+      });
       storeAuthToken(result?.token);
       window.location.assign(safeNextPage() || 'groups.html');
     } catch (error) {
       const message = loginErrorMessage(error, MESSAGES.generic);
+      showToast(message, 'error');
       if (
         error instanceof ApiError &&
         (error.status === 401 || error.status === 400)
@@ -262,11 +267,13 @@ function initLogin() {
     setStatus(codeStatus, '');
 
     try {
-      await requestLoginCode(verifiedPhone);
+      await requestLoginCode(verifiedPhone, { silent: true });
       startCooldown();
       setStatus(codeStatus, MESSAGES.codeResent, 'success');
     } catch (error) {
-      setStatus(codeStatus, loginErrorMessage(error, MESSAGES.generic), 'error');
+      const message = loginErrorMessage(error, MESSAGES.generic);
+      showToast(message, 'error');
+      setStatus(codeStatus, message, 'error');
     } finally {
       resendBusy = false;
       if (cooldownTimer === null) {
